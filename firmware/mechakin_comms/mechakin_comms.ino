@@ -28,7 +28,11 @@
 #include <vector>
 #if CONFIG_IDF_TARGET_ESP32S3
 #include <SD.h>
+#include "sd_diskio.h"
 #include <ESP_I2S.h>
+#include "driver/gpio.h"
+// In the core's SD library (sd_diskio.cpp), not in its header: low-level card init.
+uint8_t ff_sd_initialize(uint8_t pdrv);
 #endif
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7735.h>
@@ -43,7 +47,7 @@
 #endif
 
 // ---------------- Settings ----------------
-#define FW_VERSION "comms-0.6.0"
+#define FW_VERSION "comms-0.6.1"
 #define PROTO_VERSION 1
 #define AP_SSID "MechaKin-001"
 #define AP_PASS "mechakin123"
@@ -147,7 +151,7 @@ struct SoundDef {
   const Tone *tones;
   uint8_t count;
 };
-volatile uint8_t volume = 40;  // 0-100, saved in Preferences "sound"
+volatile uint8_t volume = 60;  // 0-100, saved in Preferences "sound"
 enum SdState : uint8_t { SD_NONE, SD_OK, SD_UNREADABLE, SD_BUSY };
 volatile SdState sdState = SD_NONE;
 volatile bool statusDirty = false;  // set by background tasks: broadcast status from loop()
@@ -1254,9 +1258,9 @@ void soundTask(void *) {
   for (;;) {
     if (xQueueReceive(soundQueue, &snd, portMAX_DELAY) != pdTRUE || !snd) continue;
     soundAbort = false;
-    // Volume 0-100 -> amplitude, squared so the slider feels even. 100% = half of full
-    // scale: plenty loud on a 3 W speaker and kind to small USB supplies.
-    float amp = 0.5f * (volume / 100.0f) * (volume / 100.0f);
+    // Volume 0-100 -> amplitude. 100% = 70% of full scale: loud on a 3 W speaker
+    // without clipping.
+    float amp = 0.7f * (volume / 100.0f);
     for (int k = 0; k < snd->count && !soundAbort; k++) playToneBlocking(snd->tones[k], amp);
     writeSilence(SOUND_RATE / 20);  // flush the DMA buffers with silence
   }
@@ -1264,7 +1268,7 @@ void soundTask(void *) {
 
 void audioInit() {
   prefs.begin("sound", true);
-  volume = prefs.getUChar("volume", 40);
+  volume = prefs.getUChar("volume", 60);
   prefs.end();
   i2s.setPins(I2S_BCLK, I2S_LRC, I2S_DIN);
   audioOk = i2s.begin(I2S_MODE_STD, SOUND_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
@@ -1293,6 +1297,33 @@ void setVolume(int v) {
   prefs.begin("sound", false);
   prefs.putUChar("volume", volume);
   prefs.end();
+}
+
+// Play a tone and watch the three I2S pins: if they toggle, the S3 is sending sound
+// and any silence is on the amp side (power, GND, speaker, amp SD pin pulled low).
+// A pin that never changes is stuck (not driven, or shorted to GND / 3V3).
+void soundDiag(JsonObject o) {
+  o["i2s_started"] = audioOk;
+  o["volume"] = volume;
+  if (!audioOk) return;
+  playSound("tone");
+  delay(80);  // let the tone start
+  const int pins[3] = {I2S_BCLK, I2S_LRC, I2S_DIN};
+  const char *names[3] = {"bclk", "lrc", "din"};
+  for (int k = 0; k < 3; k++) gpio_input_enable((gpio_num_t)pins[k]);
+  for (int k = 0; k < 3; k++) {
+    int last = gpio_get_level((gpio_num_t)pins[k]), changes = 0, highs = 0;
+    uint32_t t0 = micros();
+    for (int i = 0; i < 20000 && micros() - t0 < 30000; i++) {
+      int v = gpio_get_level((gpio_num_t)pins[k]);
+      if (v != last) changes++;
+      highs += v;
+      last = v;
+    }
+    JsonObject p = o[names[k]].to<JsonObject>();
+    p["changes"] = changes;
+    p["stuck"] = changes == 0 ? (highs ? "high" : "low") : "no";
+  }
 }
 
 // ---- SD card ----
@@ -1332,10 +1363,63 @@ const char *sdTypeName() {
   }
 }
 
+// When the card can't be mounted: does a card answer at all, how big is it, and what
+// format is on it? (Only FAT/FAT32 can be used; exFAT/NTFS/Linux need formatting.)
+const char *partName(uint8_t t) {
+  switch (t) {
+    case 0x00: return "none (blank)";
+    case 0x01: case 0x04: case 0x06: case 0x0E: return "FAT16";
+    case 0x0B: case 0x0C: return "FAT32";
+    case 0x07: return "exFAT or NTFS";
+    case 0x83: return "Linux (ext)";
+    case 0xEE: return "GPT";
+    default: return "other";
+  }
+}
+
+void sdProbe(JsonObject o) {
+  sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
+  uint8_t pdrv = sdcard_init(SD_CS, &sdSPI, 400000);
+  if (pdrv == 0xFF) {
+    o["card_found"] = false;
+    return;
+  }
+  bool found = (ff_sd_initialize(pdrv) & 0x01) == 0;  // STA_NOINIT cleared = card answered
+  o["card_found"] = found;
+  if (found) {
+    sdcard_type_t t = sdcard_type(pdrv);
+    o["type"] = t == CARD_SDHC ? "SDHC/SDXC" : t == CARD_SD ? "SD" : t == CARD_MMC ? "MMC" : "unknown";
+    o["card_mb"] = (uint32_t)((uint64_t)sdcard_num_sectors(pdrv) * 512 / (1024 * 1024));
+    uint8_t *b = (uint8_t *)malloc(4096);
+    if (b && sd_read_raw(pdrv, b, 0)) {
+      const char *fmt = "unknown";
+      if (b[510] != 0x55 || b[511] != 0xAA) fmt = "none (blank)";
+      else if (memcmp(b + 3, "EXFAT", 5) == 0) fmt = "exFAT";
+      else if (memcmp(b + 3, "NTFS", 4) == 0) fmt = "NTFS";
+      else if (memcmp(b + 82, "FAT32", 5) == 0 || memcmp(b + 54, "FAT", 3) == 0) fmt = "FAT (no partition table)";
+      else {
+        uint8_t pt = b[450];
+        fmt = partName(pt);
+        uint32_t lba = b[454] | (b[455] << 8) | (b[456] << 16) | ((uint32_t)b[457] << 24);
+        if (pt == 0x07 && lba && sd_read_raw(pdrv, b, lba)) fmt = memcmp(b + 3, "EXFAT", 5) == 0 ? "exFAT" : memcmp(b + 3, "NTFS", 4) == 0 ? "NTFS" : "exFAT or NTFS";
+      }
+      o["format"] = fmt;
+    } else {
+      o["format"] = "could not read (loose MISO / MOSI / SCK?)";
+    }
+    free(b);
+  }
+  sdcard_uninit(pdrv);
+}
+
 void fillSdInfo(JsonObject o) {
   o["state"] = sdStateText();
   if (sdMsg[0]) o["last_result"] = sdMsg;
-  if (sdState == SD_BUSY || !sdMounted) return;
+  if (sdState == SD_BUSY) return;
+  if (!sdMounted) {
+    sdProbe(o["probe"].to<JsonObject>());
+    return;
+  }
   o["type"] = sdTypeName();
   o["total_mb"] = (uint32_t)(SD.totalBytes() / (1024 * 1024));
   o["used_mb"] = (uint32_t)(SD.usedBytes() / (1024 * 1024));
@@ -1704,6 +1788,16 @@ void handleAppMessage(uint8_t num, uint8_t *payload, size_t length) {
       fillSdInfo(sd);
       ack["ok"] = err == nullptr;
       if (err) ack["error"] = err;
+      sendJson(num, ack);
+      return;
+    }
+  } else if (strcmp(type, "diag_sound") == 0) {
+    if (hasId) {
+      JsonDocument ack;
+      ack["type"] = "ack";
+      ack["id"] = appId;
+      ack["ok"] = true;
+      soundDiag(ack["sound"].to<JsonObject>());
       sendJson(num, ack);
       return;
     }

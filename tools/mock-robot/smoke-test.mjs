@@ -127,6 +127,8 @@ ws.onopen = async () => {
     await req({ type: 'get_status' });
     await sleep(100);
     check('volume in status', lastStatus?.volume === 55, `volume=${lastStatus?.volume}`);
+    const sc = await req({ type: 'diag_sound' });
+    check('diag_sound', sc.ok && sc.sound?.i2s_started === true, `bclk ${sc.sound?.bclk?.stuck} lrc ${sc.sound?.lrc?.stuck} din ${sc.sound?.din?.stuck}`);
     const sdInfo = await req({ type: 'get_sd' });
     check('get_sd', sdInfo.ok && typeof sdInfo.sd?.state === 'string', `state=${sdInfo.sd?.state} used=${sdInfo.sd?.used_mb} MB`);
     if (sdInfo.sd?.state === 'ok') {

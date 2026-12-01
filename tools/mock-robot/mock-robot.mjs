@@ -47,6 +47,8 @@ const sd = {
 function sdInfo() {
   const o = { state: sd.state };
   if (sd.lastResult) o.last_result = sd.lastResult;
+  if (sd.state === 'unreadable') o.probe = { card_found: true, type: 'SD', card_mb: 121, format: 'none (blank)' };
+  if (sd.state === 'none') o.probe = { card_found: false };
   if (sd.state !== 'ok') return o;
   const used = sd.entries.reduce((a, e) => a + (e.size ?? 1_000_000), 0);
   return { ...o, type: 'SDHC', card_mb: 15193, total_mb: 15171, used_mb: Math.round(used / 1048576), entries: sd.entries, count: sd.entries.length };
@@ -391,6 +393,9 @@ function handle(ws, msg) {
         return ack({ sd: sdInfo(), test: { bytes: 65536, write_ms: 180, read_ms: 60 } });
       }
       return ack({ sd: sdInfo() });
+    case 'diag_sound':
+      console.log('sound: tone (speaker check)');
+      return ack({ sound: { i2s_started: true, volume, bclk: { changes: 18000, stuck: 'no' }, lrc: { changes: 680, stuck: 'no' }, din: { changes: 5800, stuck: 'no' } } });
     case 'sd_erase': {
       if (msg.confirm !== 'ERASE') throw new Error('sd_erase needs confirm: "ERASE"');
       if (sd.state === 'busy') throw new Error('already erasing');

@@ -1,7 +1,7 @@
 // Robot tab: speaker test (sounds + volume) and microSD card (check, test, erase).
 // Needs robot firmware comms-0.6 or newer. Protocol: kb/docs/app-robot-protocol.md
 import Slider from '@react-native-community/slider';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Alert, Text, View } from 'react-native';
 import { useRobot } from '../lib/robot';
 import { Button, Card, Chip, Muted, Row, colors, styles } from './ui';
@@ -22,12 +22,38 @@ interface SdInfo {
   entries?: SdEntry[];
   count?: number;
   last_result?: string;
+  /** Only when the card can't be opened: does a card answer, and what's on it (comms-0.6.1+). */
+  probe?: { card_found: boolean; type?: string; card_mb?: number; format?: string };
+}
+interface PinCheck {
+  changes: number;
+  stuck: 'no' | 'high' | 'low';
+}
+interface SoundDiag {
+  i2s_started: boolean;
+  volume: number;
+  bclk?: PinCheck;
+  lrc?: PinCheck;
+  din?: PinCheck;
+}
+
+/** Plain-language advice from the robot's SD probe. */
+function probeAdvice(p: NonNullable<SdInfo['probe']>): { text: string; canFormat: boolean } {
+  if (!p.card_found)
+    return {
+      text: 'No card answered. Push the card in until it clicks, check the servo adapter is on (SD power comes from PCA9685 channel 15), and the wires: CS → GPIO13, SCK → GPIO15, MOSI → GPIO4, MISO → GPIO14.',
+      canFormat: false,
+    };
+  const size = p.card_mb !== undefined ? (p.card_mb >= 1024 ? `${(p.card_mb / 1024).toFixed(1)} GB` : `${p.card_mb} MB`) : '?';
+  const what = `Card found: ${p.type ?? 'SD'}, ${size}, format: ${p.format ?? 'unknown'}.`;
+  if (p.format?.startsWith('could not read')) return { text: `${what} Reading failed: check the MISO, MOSI and SCK wires.`, canFormat: false };
+  return { text: `${what} The robot can only use FAT/FAT32. Tap "Format card" to make it usable (anything on it is lost).`, canFormat: true };
 }
 
 const SD_STATE_TEXT: Record<string, string> = {
   ok: 'Card ready',
   none: 'Not checked yet',
-  unreadable: 'Card not readable: not inserted, a loose wire, or not FAT32',
+  unreadable: 'Card can\'t be opened yet',
   busy: 'Erasing… (this can take a minute for a format)',
 };
 
@@ -42,22 +68,19 @@ export function SoundSdCard() {
   const robot = useRobot();
   const connected = robot.conn === 'connected';
   const status = robot.status;
-  const [volume, setVolume] = useState(status?.volume ?? 40);
+  // While sliding, show the slider's value; otherwise the robot's saved volume.
+  const [dragVolume, setDragVolume] = useState<number | null>(null);
+  const volume = dragVolume ?? status?.volume ?? 60;
   const [sd, setSd] = useState<SdInfo | null>(null);
   const [testResult, setTestResult] = useState('');
+  const [soundResult, setSoundResult] = useState('');
   const [busy, setBusy] = useState(false);
-
-  // Follow the robot's saved volume (e.g. after reconnecting).
-  useEffect(() => {
-    if (status?.volume !== undefined) setVolume(status.volume);
-  }, [status?.volume]);
-
 
   if (!connected) return null;
   if (status && status.volume === undefined) {
     return (
       <Card title="Sound & SD card">
-        <Muted>This robot's firmware ({robot.info.fw ?? '?'}) has no sound or SD support yet. Flash comms-0.6.0 or newer.</Muted>
+        <Muted>This robot&apos;s firmware ({robot.info.fw ?? '?'}) has no sound or SD support yet. Flash comms-0.6.0 or newer.</Muted>
       </Card>
     );
   }
@@ -94,16 +117,37 @@ export function SoundSdCard() {
       }
     });
 
+  const checkSpeaker = () =>
+    run('Speaker check', async () => {
+      setSoundResult('');
+      const r = await robot.request({ type: 'diag_sound' });
+      const d: SoundDiag = r.sound;
+      if (!d) throw new Error('This firmware has no speaker check. Flash comms-0.6.1 or newer.');
+      if (!d.i2s_started) return setSoundResult('✗ The sound driver did not start on the robot. Restart the robot.');
+      const pins = (['bclk', 'lrc', 'din'] as const).filter((k) => d[k]?.stuck !== 'no');
+      if (pins.length)
+        return setSoundResult(
+          `✗ ${pins.map((k) => `${k.toUpperCase()} stuck ${d[k]?.stuck}`).join(', ')}: that wire is shorted or the pin is wrong. BCLK → GPIO5, LRC → GPIO6, DIN → GPIO7.`,
+        );
+      setSoundResult(
+        `✓ The robot is sending sound (BCLK, LRC and DIN all active, volume ${d.volume}%). If you heard nothing during the 1 s tone, the problem is at the amp: ` +
+          '1) VIN has 5V and GND is connected (try VIN on PCA9685 channel 14 middle pin, GND on its outer pin), ' +
+          "2) the amp's SD pin is NOT connected to anything (to GND = amp off), " +
+          '3) header pins are soldered on the amp, not just pushed through, ' +
+          "4) speaker wires on the amp's + and − terminals.",
+      );
+    });
+
   const eraseCard = () => {
     const sdState = sd?.state ?? status?.sd;
     const what =
       sdState === 'ok'
         ? `This deletes ALL ${sd?.count ?? ''} items on the SD card (files and folders), including anything from before MechaKin.`
-        : 'The card can\'t be read, so it will be FORMATTED (FAT32). Anything on it is lost. If no card answers, nothing happens.';
-    Alert.alert('Erase SD card?', `${what}\n\nThis can't be undone. The robot's own flash (skills, modes) is not touched.`, [
+        : 'The card can\'t be read, so it will be FORMATTED (FAT32, or FAT16 on small cards). Anything on it is lost. If no card answers, nothing happens.';
+    Alert.alert(sdState === 'ok' ? 'Erase SD card?' : 'Format SD card?', `${what}\n\nThis can't be undone. The robot's own flash (skills, modes) is not touched.`, [
       { text: 'Cancel', style: 'cancel' },
       {
-        text: 'Erase everything',
+        text: sdState === 'ok' ? 'Erase everything' : 'Format',
         style: 'destructive',
         onPress: () =>
           run('Erase SD', async () => {
@@ -141,8 +185,14 @@ export function SoundSdCard() {
           maximumValue={100}
           step={5}
           value={volume}
-          onValueChange={setVolume}
-          onSlidingComplete={(v) => run('Volume', () => robot.request({ type: 'play_sound', sound: 'beep', volume: Math.round(v) }))}
+          onValueChange={setDragVolume}
+          onSlidingComplete={(v) =>
+            run('Volume', async () => {
+              await robot.request({ type: 'set_volume', volume: Math.round(v) });
+              setDragVolume(null);
+              await robot.request({ type: 'play_sound', sound: 'beep' });
+            })
+          }
           minimumTrackTintColor={colors.primary}
         />
         <Text style={{ width: 40, textAlign: 'right', color: colors.text }}>{Math.round(volume)}%</Text>
@@ -152,9 +202,8 @@ export function SoundSdCard() {
           <Chip key={s} label={s} onPress={() => run('Sound', () => robot.request({ type: 'play_sound', sound: s }))} />
         ))}
       </Row>
-      <Muted>
-        No sound? Check the amp: VIN → 5V, GND, BCLK → GPIO5, LRC → GPIO6, DIN → GPIO7, and the speaker on the amp's + and − terminals.
-      </Muted>
+      <Button label="No sound? Check speaker signals" variant="secondary" small onPress={checkSpeaker} disabled={busy} />
+      {soundResult ? <Text style={{ color: soundResult.startsWith('✓') ? colors.good : colors.danger }}>{soundResult}</Text> : null}
 
       <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
       <Text style={{ fontWeight: '700', color: colors.text }}>💾 microSD card</Text>
@@ -182,15 +231,15 @@ export function SoundSdCard() {
           )}
         </>
       ) : null}
-      {sdState === 'unreadable' ? (
-        <Muted>Push the card in fully, check CS → GPIO13, SCK → GPIO15, MOSI → GPIO4, MISO → GPIO14, and power from PCA9685 channel 15 (servo adapter on). A brand-new or exFAT card needs formatting: use Erase.</Muted>
-      ) : null}
+      {sdState === 'unreadable' && sd?.probe ? <Text style={{ color: colors.text }}>{probeAdvice(sd.probe).text}</Text> : null}
+      {sdState === 'unreadable' && !sd?.probe ? <Muted>Tap &quot;Check card&quot; to find out why.</Muted> : null}
       {testResult ? <Text style={{ color: testResult.startsWith('✓') ? colors.good : colors.danger }}>{testResult}</Text> : null}
       <Row>
         <Button label="Check card" variant="secondary" small onPress={checkCard} disabled={busy || sdState === 'busy'} style={{ flex: 1 }} />
         <Button label="Test read/write" variant="secondary" small onPress={testCard} disabled={busy || sdState === 'busy'} style={{ flex: 1 }} />
       </Row>
-      <Button label={sdState === 'busy' ? 'Erasing…' : 'Erase SD card (delete all)'} variant="danger" small onPress={eraseCard} disabled={busy || sdState === 'busy'} />
+      <Button
+        label={sdState === 'busy' ? 'Working…' : sdState === 'unreadable' ? 'Format card (FAT)' : 'Erase SD card (delete all)'} variant="danger" small onPress={eraseCard} disabled={busy || sdState === 'busy'} />
     </Card>
   );
 }

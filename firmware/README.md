@@ -70,7 +70,8 @@ White eyes with irises and pupils that look around and blink, plus a mouth. The 
 - Turn idle life off in the app (Robot tab → Feelings). Settings are at the top of `mechakin_comms.ino` (`IDLE_START_MS`, `SLEEP_AFTER_MS`, ...).
 
 ## Sound and SD card (comms-0.6)
-- **Speaker:** MAX98357A on I2S (BCLK 5, LRC 6, DIN 7), 16 kHz. Sounds are tones made in code (`beep`, `chirp`, `happy`, `sad`, `alert`, `scale`, `tone`) and play in a background task, so nothing else waits. Volume 0-100 (default 40) is saved on the S3 (Preferences `sound`). Reactions don't make sounds yet.
+- **Speaker:** MAX98357A on I2S (BCLK 5, LRC 6, DIN 7), 16 kHz. Sounds are tones made in code (`beep`, `chirp`, `happy`, `sad`, `alert`, `scale`, `tone`) and play in a background task, so nothing else waits. Volume 0-100 (default 60) is saved on the S3 (Preferences `sound`). Reactions don't make sounds yet.
+- **Diagnostics (comms-0.6.1):** the app's "No sound? Check speaker signals" plays a tone and checks BCLK/LRC/DIN really toggle (if they do, any silence is on the amp side). "Check card" on a card that can't be opened reports whether a card answers, its size and its format (blank, FAT32, exFAT, NTFS, Linux). Only FAT/FAT32 works (the ESP32 core has no exFAT); Format fixes the rest.
 - **microSD:** its own SPI bus (HSPI: SCK 15, MOSI 4, MISO 14, CS 13), so it never disturbs the display. Mounted at boot at 10 MHz (4 MHz fallback). Power from PCA9685 channel 15 (servo adapter must be on).
 - **Erase** (app button, `sd_erase` with `confirm: "ERASE"`): deletes every file and folder; a card the S3 can't read (new, exFAT, Linux) is formatted FAT instead. A missing card is never formatted. Runs in the background; a format of a 16 GB card can take a minute.
 - Skills, modes and the profile still live in the S3's flash (LittleFS). Moving them, sounds and training history to the SD card is a later step.

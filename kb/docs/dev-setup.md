@@ -45,7 +45,7 @@ Or open the same `.ino` files in the IDE and use the Upload button.
 
 Expected boot messages:
 - Movement: `MechaKin movement controller move-0.3.0`, `PCA9685 found at 0x40`, … `Ready`
-- Comms: `MechaKin comms controller comms-0.6.0`, `Sound ready (volume 40)`, `SD card SDHC, 15193 MB` (or `SD card not readable …`), `Mood 70, energy 80, idle life on`, then `Connected. Robot IP: …` (or `Wi-Fi setup mode`), then `Movement link OK`
+- Comms: `MechaKin comms controller comms-0.6.1`, `Sound ready (volume 60)`, `SD card SDHC, 15193 MB` (or `SD card not readable …`), `Mood 70, energy 80, idle life on`, then `Connected. Robot IP: …` (or `Wi-Fi setup mode`), then `Movement link OK`
 
 ## Robot Wi-Fi (no re-flashing)
 The S3 keeps the Wi-Fi in flash. With none saved, or if it can't join, the display shows QR codes for hotspot **MechaKin-001** (password `mechakin123`) and the setup page `http://192.168.4.1`. Other ways: the app's Setup tab → Robot Wi-Fi, or hold BOOT for 3 s to forget it. Details in `firmware/README.md`.
