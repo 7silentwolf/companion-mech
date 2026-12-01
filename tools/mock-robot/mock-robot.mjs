@@ -32,6 +32,25 @@ let joints = [
 let robotId = 'robot-001';
 let mode = { mode_id: 'friendly', limits: { max_speed_pct: 60 }, allowed_skills: null, eyes: 'happy' };
 let eyesOverride = '';
+// Sound + SD card (comms-0.6). MOCK_SD=none|unreadable to try the other card states.
+let volume = 40;
+const SOUNDS = ['beep', 'chirp', 'happy', 'sad', 'alert', 'scale', 'tone'];
+const sd = {
+  state: process.env.MOCK_SD ?? 'ok',
+  lastResult: '',
+  entries: [
+    { name: 'DCIM', dir: true },
+    { name: 'old_song.mp3', dir: false, size: 4_200_000 },
+    { name: 'notes.txt', dir: false, size: 812 },
+  ],
+};
+function sdInfo() {
+  const o = { state: sd.state };
+  if (sd.lastResult) o.last_result = sd.lastResult;
+  if (sd.state !== 'ok') return o;
+  const used = sd.entries.reduce((a, e) => a + (e.size ?? 1_000_000), 0);
+  return { ...o, type: 'SDHC', card_mb: 15193, total_mb: 15171, used_mb: Math.round(used / 1048576), entries: sd.entries, count: sd.entries.length };
+}
 let wifi = { ssid: 'HomeWiFi', pass: '' };
 // "Alive" state, same rules as the S3 firmware (simplified: no sleep timer)
 const alive = { mood: 70, energy: 80, asleep: false, idle_life: true, react: '', reactUntil: 0 };
@@ -220,6 +239,8 @@ function statusMsg() {
     energy: alive.energy,
     asleep: alive.asleep,
     idle_life: alive.idle_life,
+    volume,
+    sd: sd.state,
   };
 }
 const broadcastStatus = () => broadcast(statusMsg());
@@ -350,6 +371,44 @@ function handle(ws, msg) {
       console.log(`mode ${mode.mode_id}`);
       broadcastStatus();
       return ack();
+    case 'play_sound': {
+      if (Number.isInteger(msg.volume)) volume = Math.max(0, Math.min(100, msg.volume));
+      const name = msg.sound ?? 'beep';
+      if (!SOUNDS.includes(name)) throw new Error(`unknown sound (try ${SOUNDS.join(', ')})`);
+      console.log(`sound: ${name} at volume ${volume}`);
+      return ack();
+    }
+    case 'set_volume':
+      if (!Number.isInteger(msg.volume)) throw new Error('set_volume needs volume 0-100');
+      volume = Math.max(0, Math.min(100, msg.volume));
+      broadcastStatus();
+      return ack();
+    case 'get_sd':
+    case 'sd_test':
+      if (sd.state === 'busy') throw new Error('SD card is busy (erasing), try again soon');
+      if (msg.type === 'sd_test') {
+        if (sd.state !== 'ok') return send(ws, { type: 'ack', id: msg.id, ok: false, error: "SD card not readable: check it's inserted and wired, or format it", sd: sdInfo() });
+        return ack({ sd: sdInfo(), test: { bytes: 65536, write_ms: 180, read_ms: 60 } });
+      }
+      return ack({ sd: sdInfo() });
+    case 'sd_erase': {
+      if (msg.confirm !== 'ERASE') throw new Error('sd_erase needs confirm: "ERASE"');
+      if (sd.state === 'busy') throw new Error('already erasing');
+      const before = sd.state;
+      sd.state = 'busy';
+      sd.lastResult = '';
+      broadcastStatus();
+      setTimeout(() => {
+        if (before === 'none') sd.lastResult = "No card answered: check it's pushed in and the wiring (CS 13, SCK 15, MOSI 4, MISO 14)";
+        else if (before === 'unreadable') sd.lastResult = 'Card formatted (FAT), it is empty now';
+        else sd.lastResult = `Card cleared: ${sd.entries.length} items deleted`;
+        sd.state = before === 'none' ? 'unreadable' : 'ok';
+        sd.entries = [];
+        console.log(`SD: ${sd.lastResult}`);
+        broadcastStatus();
+      }, 1500);
+      return ack();
+    }
     default:
       throw new Error(`unknown type ${msg.type}`);
   }

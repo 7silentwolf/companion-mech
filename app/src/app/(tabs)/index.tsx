@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Alert, Switch, Text, View } from 'react-native';
+import { SoundSdCard } from '../../components/SoundSdCard';
 import { Button, Card, Chip, Field, Muted, Row, Screen, colors, styles } from '../../components/ui';
 import { EYE_STYLES } from '../../lib/defaults';
 import { parseCommand } from '../../lib/engine';
@@ -180,6 +181,8 @@ export default function RobotScreen() {
           </Row>
         </Card>
       ) : null}
+
+      <SoundSdCard />
 
       <Card title="Robot storage">
         <Muted>Send the digital twin, modes, skills and training record to the robot's flash.</Muted>

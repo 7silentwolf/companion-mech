@@ -47,9 +47,9 @@ The robot shows life on its own: it looks around, yawns and sleeps when left alo
 | 1. Servos + e-stop on the movement controller | Done and tested 2026-11-23 (`trial-1-test-log.md`). Calibration still to do |
 | 2. Movement files from storage | Done: skills/modes/profile live in the S3's LittleFS. The movement board keeps its own copy of the joint limits |
 | 3. S3 ↔ phone over Wi-Fi/WebSocket | Done and tested 2026-11-23 (connect, sync, control, skills, STOP). Wi-Fi now set by setup hotspot/QR |
-| 4. Display, then speaker | Display tested 2026-11-23; face v2 + setup QR added 2026-11-24. Speaker: amp wired on GPIO5/6/7, no speaker or firmware yet |
+| 4. Display, then speaker | Display tested 2026-11-23; face v2 + setup QR added 2026-11-24. Speaker + SD wired 2026-12-02 (SD on its own SPI bus, power from PCA9685 ch15). comms-0.6.0: test sounds + volume, SD check/test/erase from the app. Not yet tested on hardware |
 | 5. Modes, then training updating saved files | Done in app and firmware, plus Teach mode v1 (teach moves and combos by words). Training and Teach on the real robot still to test |
 
-Not in the first test: speaker/amp audio, microSD (sounds, training history). Storage uses the S3's internal flash for now.
+Speaker and microSD: wired and supported for testing (comms-0.6.0). Storage (skills, modes, training) still uses the S3's internal flash; moving sounds and training history to the SD card comes later.
 
-Wire and test one part at a time. Display, audio and SD all need pins; SD and display share the SPI bus.
+Wire and test one part at a time. Display, audio and SD all need pins; SD has its own SPI bus (not shared with the display).

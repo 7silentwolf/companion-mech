@@ -22,7 +22,7 @@ How the development laptop is set up for MechaKin, and the commands that build, 
 
 The S3 is plugged into its CH343 UART port, so **USB CDC On Boot stays Disabled** (the default). Port names can swap if the boards are plugged in a different order. Check with `arduino-cli board list`.
 
-Both sketches compile without errors or warnings (2026-11-24). Movement uses 28% of flash, comms 82% of the 1.25 MB app partition. If comms outgrows it, choose a bigger partition scheme.
+Both sketches compile without errors or warnings (2026-11-24). Movement uses 28% of flash, comms 89% of the 1.25 MB app partition (comms-0.6.0, 2026-12-02). If comms outgrows it, choose a bigger partition scheme.
 
 ## Build and flash from a terminal
 ```bash
@@ -45,7 +45,7 @@ Or open the same `.ino` files in the IDE and use the Upload button.
 
 Expected boot messages:
 - Movement: `MechaKin movement controller move-0.3.0`, `PCA9685 found at 0x40`, … `Ready`
-- Comms: `MechaKin comms controller comms-0.5.0`, `Mood 70, energy 80, idle life on`, then `Connected. Robot IP: …` (or `Wi-Fi setup mode`), then `Movement link OK`
+- Comms: `MechaKin comms controller comms-0.6.0`, `Sound ready (volume 40)`, `SD card SDHC, 15193 MB` (or `SD card not readable …`), `Mood 70, energy 80, idle life on`, then `Connected. Robot IP: …` (or `Wi-Fi setup mode`), then `Movement link OK`
 
 ## Robot Wi-Fi (no re-flashing)
 The S3 keeps the Wi-Fi in flash. With none saved, or if it can't join, the display shows QR codes for hotspot **MechaKin-001** (password `mechakin123`) and the setup page `http://192.168.4.1`. Other ways: the app's Setup tab → Robot Wi-Fi, or hold BOOT for 3 s to forget it. Details in `firmware/README.md`.

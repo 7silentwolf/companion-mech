@@ -34,13 +34,18 @@ How the phone app talks to the robot. Implemented by `app/src/lib/robot.tsx` (ap
 | `react` | `event` (`trained` + `score`, `level_up`; `taught`; `confused`), or `eyes` + `ms` | The robot shows a reaction (happy, sad, surprised, "LEVEL UP!") and updates its mood |
 | `set_alive` | `idle_life` (bool) | Switch idle life on or off (saved on the robot) |
 | `set_eyes` | `eyes` | Show an eye style on the display until the next mode change (`happy`, `normal`, `focused`, `sad`, `sleepy`) |
+| `play_sound` | `sound` (`beep`, `chirp`, `happy`, `sad`, `alert`, `scale`, `tone`), `volume?` (0-100, saved) | Play a test sound on the speaker (comms-0.6). A new sound cuts the old one short |
+| `set_volume` | `volume` (0-100) | Save the speaker volume (default 40) |
+| `get_sd` | | Ack carries `sd`: `state` (`ok`/`unreadable`/`busy`/`none`), and when ok `type`, `card_mb`, `total_mb`, `used_mb`, `count` (items in the top folder), `entries` [{`name`, `dir`, `size`}] (first 20), `last_result` (of the last erase). Refused while busy |
+| `sd_test` | | Writes, reads back and deletes a 64 KB file. Ack carries `sd` and `test`: {`bytes`, `write_ms`, `read_ms`}. Refused while busy |
+| `sd_erase` | `confirm: "ERASE"` (required) | Deletes everything on the SD card; a card that can't be read (no FAT file system) is formatted FAT instead. Runs in the background: the ack comes at once, `status.sd` is `busy` until done, then `get_sd` gives `last_result`. Never touches the robot's flash |
 
 ## Robot → app
 | type | fields |
 |---|---|
 | `hello` | `robot_id`, `fw`, `movement_fw`, `wifi` (network name, '' in setup mode), `proto`, `joints` (names) |
-| `status` | `state` (`idle`/`playing`/`estop`), `mode`, `skill`, `angles` {joint: deg}, `estop_button`, `movement_ok`, `eyes` (the face shown now), `mood`, `energy` (0-100), `asleep`, `idle_life` |
-| `ack` | `id`, `ok`, `error?`, (`files` for list_files) |
+| `status` | `state` (`idle`/`playing`/`estop`), `mode`, `skill`, `angles` {joint: deg}, `estop_button`, `movement_ok`, `eyes` (the face shown now), `mood`, `energy` (0-100), `asleep`, `idle_life`, `volume` (0-100), `sd` (`ok`/`unreadable`/`busy`/`none`) |
+| `ack` | `id`, `ok`, `error?`, (`files` for list_files, `sd`/`test` for get_sd/sd_test) |
 | `done` | `skill_id`: skill finished all repeats |
 | `event` | `name` (e.g. `estop_button`) |
 | `error` | `error`: for messages without `id` |

@@ -1,6 +1,7 @@
 // MechaKin COMMS controller (ESP32-S3): Wi-Fi + app WebSocket, storage (LittleFS),
 // modes, 1.8" ST7735 display (eyes + status), and the UART link to the movement ESP32.
-// Stage B in kb/docs/wiring-pins.md. Speaker and SD card are not used yet.
+// Stage B in kb/docs/wiring-pins.md. Speaker (MAX98357A, I2S) plays test sounds;
+// the microSD card (own SPI bus) can be checked, tested and erased from the app.
 // Protocol: kb/docs/app-robot-protocol.md
 //
 // Libraries: WebSockets (Markus Sattler), ArduinoJson (7.x),
@@ -24,6 +25,11 @@
 #include <SPI.h>
 #include <WebSocketsServer.h>
 #include <ArduinoJson.h>
+#include <vector>
+#if CONFIG_IDF_TARGET_ESP32S3
+#include <SD.h>
+#include <ESP_I2S.h>
+#endif
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7735.h>
 #include "setup_qr.h"  // QR codes for the setup hotspot (made by tools/qr-gen)
@@ -37,7 +43,7 @@
 #endif
 
 // ---------------- Settings ----------------
-#define FW_VERSION "comms-0.5.0"
+#define FW_VERSION "comms-0.6.0"
 #define PROTO_VERSION 1
 #define AP_SSID "MechaKin-001"
 #define AP_PASS "mechakin123"
@@ -56,7 +62,16 @@
 #define TFT_RST 8
 #define LINK_RX 18  // <- movement TX2 (GPIO17)
 #define LINK_TX 17  // -> movement RX2 (GPIO16)
+#define HAS_SOUND_SD 1
+#define I2S_BCLK 5  // MAX98357A BCLK
+#define I2S_LRC 6   // MAX98357A LRC
+#define I2S_DIN 7   // MAX98357A DIN
+#define SD_SCK 15   // microSD, own SPI bus (not shared with the display)
+#define SD_MOSI 4
+#define SD_MISO 14
+#define SD_CS 13
 #else
+#define HAS_SOUND_SD 0
 // Fallback if the comms board is a regular ESP32 (GPIO6-11 are flash pins there!)
 #define TFT_SCK 18
 #define TFT_MOSI 23
@@ -89,6 +104,7 @@
 #define IDLE_GLANCE_DPS 35         // gentle head speed for idle glances
 #define IDLE_GLANCE_RANGE 25       // max degrees from home for idle glances
 #define MOOD_FLOOR 30              // mood never drops below this (no "dying pet")
+#define SOUND_RATE 16000
 
 // ---------------- State ----------------
 WebSocketsServer ws(WS_PORT);
@@ -121,6 +137,28 @@ bool idlePlaying = false;      // the current skill was started by idle life
 bool headMovedByIdle = false;
 int mood = 70, energy = 80;    // 0-100, saved in flash
 uint32_t lastActivity = 0;
+// Sound and SD card (types here so Arduino's auto-prototypes can see them)
+struct Tone {
+  uint16_t f0, f1;  // start / end frequency in Hz (0 = silence), glides from f0 to f1
+  uint16_t ms;
+};
+struct SoundDef {
+  const char *name;
+  const Tone *tones;
+  uint8_t count;
+};
+volatile uint8_t volume = 40;  // 0-100, saved in Preferences "sound"
+enum SdState : uint8_t { SD_NONE, SD_OK, SD_UNREADABLE, SD_BUSY };
+volatile SdState sdState = SD_NONE;
+volatile bool statusDirty = false;  // set by background tasks: broadcast status from loop()
+const char *sdStateText() {
+  switch (sdState) {
+    case SD_OK: return "ok";
+    case SD_UNREADABLE: return "unreadable";
+    case SD_BUSY: return "busy";
+    default: return "none";
+  }
+}
 bool aliveDirty = false;       // mood/energy changed: tell the app, save later
 bool moodBarsDirty = false;    // mood/energy bars need redrawing
 bool gazeNudged = false;       // idle life moved the eyes
@@ -213,6 +251,8 @@ void fillStatus(JsonDocument &doc) {
   doc["energy"] = energy;
   doc["asleep"] = asleep;
   doc["idle_life"] = idleLife;
+  doc["volume"] = volume;
+  doc["sd"] = HAS_SOUND_SD ? sdStateText() : "none";
 }
 
 void sendStatus(uint8_t num) {
@@ -1145,6 +1185,266 @@ void aliveLoop() {
   }
 }
 
+// ---------------- Sound (MAX98357A I2S amp) and SD card ----------------
+// Sounds are made from simple tones in a background task, so the WebSocket and the
+// movement link never wait for a sound to finish. The SD card has its own SPI bus
+// (HSPI), separate from the display's. Long SD jobs (erase / format) also run in a task;
+// while one runs, status.sd is "busy" and other SD commands are refused.
+#if HAS_SOUND_SD
+const Tone SND_BEEP[] = {{1000, 1000, 150}};
+const Tone SND_CHIRP[] = {{800, 2000, 160}, {2000, 2600, 70}};
+const Tone SND_HAPPY[] = {{1047, 1047, 110}, {1319, 1319, 110}, {1568, 1568, 110}, {2093, 2093, 220}};
+const Tone SND_SAD[] = {{784, 740, 220}, {659, 622, 220}, {523, 440, 420}};
+const Tone SND_ALERT[] = {{880, 880, 150}, {660, 660, 150}, {880, 880, 150}, {660, 660, 150}};
+const Tone SND_SCALE[] = {{523, 523, 170}, {587, 587, 170}, {659, 659, 170}, {698, 698, 170},
+                          {784, 784, 170}, {880, 880, 170}, {988, 988, 170}, {1047, 1047, 300}};
+const Tone SND_TONE[] = {{440, 440, 1000}};
+const SoundDef SOUNDS[] = {
+    {"beep", SND_BEEP, 1},   {"chirp", SND_CHIRP, 2}, {"happy", SND_HAPPY, 4}, {"sad", SND_SAD, 3},
+    {"alert", SND_ALERT, 4}, {"scale", SND_SCALE, 8}, {"tone", SND_TONE, 1},
+};
+const int SOUND_COUNT = sizeof(SOUNDS) / sizeof(SOUNDS[0]);
+
+I2SClass i2s;
+QueueHandle_t soundQueue = nullptr;
+volatile bool soundAbort = false;
+bool audioOk = false;
+
+const SoundDef *findSound(const char *name) {
+  for (int i = 0; i < SOUND_COUNT; i++)
+    if (strcmp(SOUNDS[i].name, name) == 0) return &SOUNDS[i];
+  return nullptr;
+}
+
+void writeSilence(int frames) {
+  int16_t buf[2 * 64] = {0};
+  while (frames > 0) {
+    int n = frames > 64 ? 64 : frames;
+    i2s.write((uint8_t *)buf, n * 4);
+    frames -= n;
+  }
+}
+
+void playToneBlocking(const Tone &t, float amp) {
+  const int total = (int)((uint32_t)SOUND_RATE * t.ms / 1000);
+  const int fade = SOUND_RATE / 200;  // 5 ms fade in/out: no clicks
+  int16_t buf[2 * 128];
+  float phase = 0;
+  int i = 0;
+  while (i < total && !soundAbort) {
+    int n = 0;
+    for (; n < 128 && i < total; n++, i++) {
+      float f = t.f0 + (float)(t.f1 - t.f0) * i / total;
+      float env = 1.0f;
+      if (i < fade) env = (float)i / fade;
+      else if (total - i < fade) env = (float)(total - i) / fade;
+      float s = (t.f0 == 0) ? 0 : sinf(phase) * amp * env;
+      phase += 2.0f * PI * f / SOUND_RATE;
+      if (phase > 2.0f * PI) phase -= 2.0f * PI;
+      int16_t v = (int16_t)(s * 32767);
+      buf[2 * n] = v;
+      buf[2 * n + 1] = v;
+    }
+    i2s.write((uint8_t *)buf, n * 4);
+  }
+}
+
+void soundTask(void *) {
+  const SoundDef *snd;
+  for (;;) {
+    if (xQueueReceive(soundQueue, &snd, portMAX_DELAY) != pdTRUE || !snd) continue;
+    soundAbort = false;
+    // Volume 0-100 -> amplitude, squared so the slider feels even. 100% = half of full
+    // scale: plenty loud on a 3 W speaker and kind to small USB supplies.
+    float amp = 0.5f * (volume / 100.0f) * (volume / 100.0f);
+    for (int k = 0; k < snd->count && !soundAbort; k++) playToneBlocking(snd->tones[k], amp);
+    writeSilence(SOUND_RATE / 20);  // flush the DMA buffers with silence
+  }
+}
+
+void audioInit() {
+  prefs.begin("sound", true);
+  volume = prefs.getUChar("volume", 40);
+  prefs.end();
+  i2s.setPins(I2S_BCLK, I2S_LRC, I2S_DIN);
+  audioOk = i2s.begin(I2S_MODE_STD, SOUND_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
+  if (!audioOk) {
+    Serial.println("Sound: I2S start failed");
+    return;
+  }
+  soundQueue = xQueueCreate(4, sizeof(const SoundDef *));
+  xTaskCreatePinnedToCore(soundTask, "sound", 4096, nullptr, 2, nullptr, 0);
+  Serial.printf("Sound ready (volume %d)\n", volume);
+}
+
+// Returns an error text, or nullptr.
+const char *playSound(const char *name) {
+  if (!audioOk) return "sound not available (I2S failed to start)";
+  const SoundDef *snd = findSound(name);
+  if (!snd) return "unknown sound (try beep, chirp, happy, sad, alert, scale, tone)";
+  soundAbort = true;  // a new sound cuts the old one short
+  xQueueReset(soundQueue);
+  xQueueSend(soundQueue, &snd, 0);
+  return nullptr;
+}
+
+void setVolume(int v) {
+  volume = constrain(v, 0, 100);
+  prefs.begin("sound", false);
+  prefs.putUChar("volume", volume);
+  prefs.end();
+}
+
+// ---- SD card ----
+SPIClass sdSPI(HSPI);
+bool sdMounted = false;
+char sdMsg[96] = "";  // result of the last erase / format
+
+bool sdMount(bool formatIfUnreadable) {
+  if (sdMounted) return true;
+  sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
+  // 10 MHz is safe on jumper wires; 4 MHz if that fails.
+  sdMounted = SD.begin(SD_CS, sdSPI, 10000000, "/sd", 5, formatIfUnreadable) ||
+              SD.begin(SD_CS, sdSPI, 4000000, "/sd", 5, formatIfUnreadable);
+  sdState = sdMounted ? SD_OK : SD_UNREADABLE;
+  return sdMounted;
+}
+
+// Is the mounted card still there? (It may have been pulled out.)
+bool sdCheck() {
+  if (sdMounted) {
+    File r = SD.open("/");
+    bool ok = r && r.isDirectory();
+    if (r) r.close();
+    if (ok) return true;
+    SD.end();
+    sdMounted = false;
+  }
+  return sdMount(false);
+}
+
+const char *sdTypeName() {
+  switch (SD.cardType()) {
+    case CARD_MMC: return "MMC";
+    case CARD_SD: return "SD";
+    case CARD_SDHC: return "SDHC";
+    default: return "unknown";
+  }
+}
+
+void fillSdInfo(JsonObject o) {
+  o["state"] = sdStateText();
+  if (sdMsg[0]) o["last_result"] = sdMsg;
+  if (sdState == SD_BUSY || !sdMounted) return;
+  o["type"] = sdTypeName();
+  o["total_mb"] = (uint32_t)(SD.totalBytes() / (1024 * 1024));
+  o["used_mb"] = (uint32_t)(SD.usedBytes() / (1024 * 1024));
+  o["card_mb"] = (uint32_t)(SD.cardSize() / (1024 * 1024));
+  JsonArray list = o["entries"].to<JsonArray>();
+  uint32_t count = 0;
+  File root = SD.open("/");
+  for (File f = root.openNextFile(); f; f = root.openNextFile()) {
+    if (count < 20) {
+      JsonObject e = list.add<JsonObject>();
+      e["name"] = f.name();
+      e["dir"] = f.isDirectory();
+      if (!f.isDirectory()) e["size"] = (uint32_t)f.size();
+    }
+    count++;
+    f.close();
+  }
+  root.close();
+  o["count"] = count;  // items in the top folder
+}
+
+// Write, read back and delete a 64 KB test file. Returns an error text, or nullptr.
+const char *sdTest(JsonObject out) {
+  if (!sdCheck()) return "SD card not readable: check it's inserted and wired, or format it";
+  const char *path = "/mechakin_test.bin";
+  static uint8_t buf[1024];
+  const int blocks = 64;
+  uint32_t t0 = millis();
+  File f = SD.open(path, FILE_WRITE);
+  if (!f) return "could not create a file on the card (write-protected or full?)";
+  for (int b = 0; b < blocks; b++) {
+    for (int i = 0; i < 1024; i++) buf[i] = (uint8_t)(b * 31 + i);
+    if (f.write(buf, 1024) != 1024) {
+      f.close();
+      SD.remove(path);
+      return "write failed part way (card full or loose wire?)";
+    }
+  }
+  f.close();
+  uint32_t t1 = millis();
+  f = SD.open(path, FILE_READ);
+  bool same = (bool)f;
+  for (int b = 0; same && b < blocks; b++) {
+    if (f.read(buf, 1024) != 1024) same = false;
+    for (int i = 0; same && i < 1024; i++)
+      if (buf[i] != (uint8_t)(b * 31 + i)) same = false;
+  }
+  if (f) f.close();
+  uint32_t t2 = millis();
+  SD.remove(path);
+  if (!same) return "data read back was wrong (loose MISO/MOSI/SCK wire, or a bad card)";
+  out["bytes"] = blocks * 1024;
+  out["write_ms"] = t1 - t0;
+  out["read_ms"] = t2 - t1;
+  return nullptr;
+}
+
+// Delete everything below a folder. Counts deleted items and failures.
+void sdWipeDir(const char *path, uint32_t &deleted, uint32_t &failed) {
+  File d = SD.open(path);
+  if (!d || !d.isDirectory()) return;
+  std::vector<String> files, dirs;
+  for (File f = d.openNextFile(); f; f = d.openNextFile()) {
+    String p = f.path();
+    (f.isDirectory() ? dirs : files).push_back(p);
+    f.close();
+  }
+  d.close();
+  for (auto &p : files) SD.remove(p) ? deleted++ : failed++;
+  for (auto &p : dirs) {
+    sdWipeDir(p.c_str(), deleted, failed);
+    SD.rmdir(p) ? deleted++ : failed++;
+  }
+}
+
+void sdEraseTask(void *) {
+  if (sdCheck()) {
+    uint32_t deleted = 0, failed = 0;
+    sdWipeDir("/", deleted, failed);
+    if (failed) snprintf(sdMsg, sizeof(sdMsg), "Deleted %lu items, %lu could not be deleted", (unsigned long)deleted, (unsigned long)failed);
+    else snprintf(sdMsg, sizeof(sdMsg), "Card cleared: %lu items deleted", (unsigned long)deleted);
+  } else {
+    // Not readable as FAT (new card, exFAT, Linux format...): make a fresh FAT file system.
+    // The library formats only when the card answers but has no usable file system,
+    // so a missing card is never "formatted".
+    SD.end();
+    sdMounted = false;
+    sdSPI.begin(SD_SCK, SD_MISO, SD_MOSI, SD_CS);
+    sdMounted = SD.begin(SD_CS, sdSPI, 4000000, "/sd", 5, true);
+    if (sdMounted) strlcpy(sdMsg, "Card formatted (FAT), it is empty now", sizeof(sdMsg));
+    else strlcpy(sdMsg, "No card answered: check it's pushed in and the wiring (CS 13, SCK 15, MOSI 4, MISO 14)", sizeof(sdMsg));
+  }
+  Serial.printf("SD: %s\n", sdMsg);
+  sdState = sdMounted ? SD_OK : SD_UNREADABLE;
+  statusDirty = true;
+  vTaskDelete(nullptr);
+}
+
+void sdInit() {
+  if (sdMount(false)) Serial.printf("SD card %s, %lu MB\n", sdTypeName(), (unsigned long)(SD.cardSize() / (1024 * 1024)));
+  else Serial.println("SD card not readable (none, wiring, or not FAT32)");
+}
+#else
+void audioInit() {}
+const char *playSound(const char *) { return "this board has no speaker"; }
+void setVolume(int) {}
+void sdInit() {}
+#endif
+
 // ---------------- Movement link ----------------
 void onMovementLine(const char *line, size_t len) {
   JsonDocument m;
@@ -1256,7 +1556,8 @@ void handleAppMessage(uint8_t num, uint8_t *payload, size_t length) {
   const char *error = nullptr;
   bool acked = false;  // true when the reply comes later (from the movement board)
   bool isCommand = strcmp(type, "ping") != 0 && strcmp(type, "get_status") != 0 && strcmp(type, "hello") != 0 &&
-                   strcmp(type, "react") != 0 && strcmp(type, "list_files") != 0 && strcmp(type, "get_wifi") != 0;
+                   strcmp(type, "react") != 0 && strcmp(type, "list_files") != 0 && strcmp(type, "get_wifi") != 0 &&
+                   strcmp(type, "get_sd") != 0;
   if (isCommand) noteActivity();
   if (strcmp(type, "set_joint") == 0 && ++setJointCount % 30 == 0) setEnergy(energy - 1);
   if (strcmp(type, "play") == 0 || strcmp(type, "play_saved") == 0) {
@@ -1380,6 +1681,43 @@ void handleAppMessage(uint8_t num, uint8_t *payload, size_t length) {
     strlcpy(eyesOverride, msg["eyes"] | "", sizeof(eyesOverride));
     displayDirty = true;
     broadcastStatus();
+  } else if (strcmp(type, "play_sound") == 0) {
+    if (msg["volume"].is<int>()) setVolume(msg["volume"].as<int>());
+    error = playSound(msg["sound"] | "beep");
+  } else if (strcmp(type, "set_volume") == 0) {
+    if (!msg["volume"].is<int>()) error = "set_volume needs volume 0-100";
+    else {
+      setVolume(msg["volume"].as<int>());
+      broadcastStatus();
+    }
+#if HAS_SOUND_SD
+  } else if (strcmp(type, "get_sd") == 0 || strcmp(type, "sd_test") == 0) {
+    if (sdState == SD_BUSY) error = "SD card is busy (erasing), try again soon";
+    else if (hasId) {
+      JsonDocument ack;
+      ack["type"] = "ack";
+      ack["id"] = appId;
+      JsonObject sd = ack["sd"].to<JsonObject>();
+      const char *err = nullptr;
+      if (strcmp(type, "sd_test") == 0) err = sdTest(ack["test"].to<JsonObject>());
+      else sdCheck();
+      fillSdInfo(sd);
+      ack["ok"] = err == nullptr;
+      if (err) ack["error"] = err;
+      sendJson(num, ack);
+      return;
+    }
+  } else if (strcmp(type, "sd_erase") == 0) {
+    // Deletes EVERYTHING on the card (or formats an unreadable card). Needs confirm: "ERASE".
+    if (strcmp(msg["confirm"] | "", "ERASE") != 0) error = "sd_erase needs confirm: \"ERASE\"";
+    else if (sdState == SD_BUSY) error = "already erasing";
+    else {
+      sdState = SD_BUSY;
+      sdMsg[0] = 0;
+      broadcastStatus();
+      xTaskCreatePinnedToCore(sdEraseTask, "sd_erase", 8192, nullptr, 1, nullptr, 0);
+    }
+#endif
   } else {
     error = "unknown message type";
   }
@@ -1425,6 +1763,8 @@ void setup() {
   Serial.println("\nMechaKin comms controller " FW_VERSION);
   pinMode(PIN_WIFI_RESET, INPUT_PULLUP);
   displayInit();
+  audioInit();
+  sdInit();
 
   if (!LittleFS.begin(true)) Serial.println("LittleFS mount failed");
   {
@@ -1480,6 +1820,10 @@ void loop() {
     Serial.println("App went quiet, stopping");
     sendLinkType("stop");
     appLastHeard = now;
+  }
+  if (statusDirty) {
+    statusDirty = false;
+    broadcastStatus();
   }
   displayLoop();
 }

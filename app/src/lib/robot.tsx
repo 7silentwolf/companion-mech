@@ -32,6 +32,9 @@ export interface RobotStatus {
   energy?: number; // 0-100
   asleep?: boolean;
   idle_life?: boolean;
+  /** Sound + SD card (comms-0.6+). */
+  volume?: number; // 0-100
+  sd?: 'ok' | 'none' | 'unreadable' | 'busy';
 }
 
 interface Pending {
@@ -134,6 +137,8 @@ export function RobotProvider({ children }: { children: ReactNode }) {
             energy: msg.energy,
             asleep: msg.asleep,
             idle_life: msg.idle_life,
+            volume: msg.volume,
+            sd: msg.sd,
           });
           break;
         case 'ack': {

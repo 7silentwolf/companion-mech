@@ -7,7 +7,7 @@ Matches **Stage B** in `kb/docs/wiring-pins.md` (and `wiring-pins.html`).
 | `mechakin_movement/` | regular ESP32 | PCA9685 servos, joint/speed limits, stop button (GPIO27), runs moves. No Wi-Fi |
 | `mechakin_comms/` | ESP32-S3 | Wi-Fi + app, file storage, modes, display eyes, sends moves to the movement board over UART |
 
-**Not used in this test:** speaker/amp, SD card. Leave them unplugged. Nothing in the code needs them.
+**Speaker and SD card (comms-0.6):** optional. Test sounds and volume, and SD check / read-write test / erase, from the app's Robot tab → Sound & SD card. Without them everything else works as before.
 
 > Not compiled yet: there was no ESP32 toolchain where this was written. If the Arduino IDE shows an error, copy the full error text and fix it from there.
 
@@ -68,6 +68,12 @@ White eyes with irises and pupils that look around and blink, plus a mouth. The 
 - **Reactions:** focused while playing a skill, happy when it ends, surprised after a STOP release, happy/sad/"LEVEL UP!" after training, happy + "New move!" when a taught move is saved, surprised at a command it doesn't understand.
 - **Mood / energy (0-100, saved on the S3):** playing costs 2 energy and teaching 1 per 30 moves. Energy comes back +1/min resting and +3/min asleep. Mood rises with play (+1), training (+1 to +8), teaching (+5) and app visits (+2, once a minute at most), and falls 1 per 10 min when ignored, but never below 30. Shown as heart/lightning bars at the top of the screen and in the app.
 - Turn idle life off in the app (Robot tab → Feelings). Settings are at the top of `mechakin_comms.ino` (`IDLE_START_MS`, `SLEEP_AFTER_MS`, ...).
+
+## Sound and SD card (comms-0.6)
+- **Speaker:** MAX98357A on I2S (BCLK 5, LRC 6, DIN 7), 16 kHz. Sounds are tones made in code (`beep`, `chirp`, `happy`, `sad`, `alert`, `scale`, `tone`) and play in a background task, so nothing else waits. Volume 0-100 (default 40) is saved on the S3 (Preferences `sound`). Reactions don't make sounds yet.
+- **microSD:** its own SPI bus (HSPI: SCK 15, MOSI 4, MISO 14, CS 13), so it never disturbs the display. Mounted at boot at 10 MHz (4 MHz fallback). Power from PCA9685 channel 15 (servo adapter must be on).
+- **Erase** (app button, `sd_erase` with `confirm: "ERASE"`): deletes every file and folder; a card the S3 can't read (new, exFAT, Linux) is formatted FAT instead. A missing card is never formatted. Runs in the background; a format of a 16 GB card can take a minute.
+- Skills, modes and the profile still live in the S3's flash (LittleFS). Moving them, sounds and training history to the SD card is a later step.
 
 ## Tuning
 - `SERVOMIN` / `SERVOMAX` (movement sketch): pulse range, same as step 1. Narrow it if servos buzz at the ends.

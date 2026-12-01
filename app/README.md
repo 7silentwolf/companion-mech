@@ -5,7 +5,7 @@ The phone is the robot's brain and microphone. This app connects to the robot ov
 
 | Tab | What it does |
 |---|---|
-| **Robot** | Connect, Feelings (mood, energy, asleep, idle-life switch), pick a mode, talk to the robot (type, or dictate with the keyboard mic), quick-play skills, display (eyes) test, movement-board warning, sync files to the robot, log |
+| **Robot** | Connect, Feelings (mood, energy, asleep, idle-life switch), pick a mode, talk to the robot (type, or dictate with the keyboard mic), quick-play skills, display (eyes) test, Sound & SD card (test sounds, volume, SD check / read-write test / erase), movement-board warning, sync files to the robot, log |
 | **Teach** | Teach a move with words or buttons ("raise right hand", "a bit lower", "good", "faster", "play it", "save as jab"), fine-tune sliders, and combos ("combo jab jab cross"). No AI: fixed words, works offline |
 | **Skills** | Skill library. Editor: steps, simultaneous moves, repeat, limit check, auto-fix, play, upload, JSON import/export |
 | **Train** | Practice a skill, rate it 1-5 stars. The skill is tuned within safe limits, level/XP/stats update and get saved to the robot |
@@ -58,5 +58,5 @@ npm run typecheck
 - Voice uses the keyboard's dictation and simple keyword matching (wave/hello, nod/yes, dance, stop, "gaming mode"; Teach-mode words in `src/lib/teach.ts`). Cloud AI action generation comes later.
 - Combos are copies: editing a move later doesn't update combos that used it.
 - Robot speed is constant within a move (no acceleration curves yet).
-- Display shows eyes + status only. No sound yet (no speaker in the first test).
+- Display shows eyes + status. Sound: test tones only (no voice, reactions are silent). The SD card can be checked and erased but nothing is stored on it yet.
 - A standalone APK build (outside Expo Go) needs cleartext `ws://` allowed. Add `expo-build-properties` with `android.usesCleartextTraffic: true` when you get there.

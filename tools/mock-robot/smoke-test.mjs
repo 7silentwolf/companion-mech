@@ -1,6 +1,7 @@
 // Protocol smoke test. Run the mock (or a real robot), then:
 //   npm run smoke                      (mock on localhost:8081)
-//   ROBOT=192.168.1.50:81 npm run smoke  (real robot)
+//   ROBOT=192.168.1.50:81 npm run smoke  (real robot: careful, it also changes the Wi-Fi!)
+//   ERASE_SD=1 also erases the SD card (the mock always erases; on a real robot it deletes everything).
 // Exercises the same messages the app sends. Uses Node's built-in WebSocket.
 const target = process.env.ROBOT ?? 'localhost:8081';
 const ws = new WebSocket(`ws://${target}`);
@@ -117,6 +118,30 @@ ws.onopen = async () => {
     check('set_wifi', (await req({ type: 'set_wifi', ssid: 'NewHome', pass: 'longenough' })).ok);
     const w = await req({ type: 'get_wifi' });
     check('get_wifi', w.ssid === 'NewHome', `ssid=${w.ssid}`);
+
+    // Sound + SD card (comms-0.6)
+    check('play_sound', (await req({ type: 'play_sound', sound: 'chirp', volume: 30 })).ok);
+    const badSound = await req({ type: 'play_sound', sound: 'trumpet' });
+    check('unknown sound rejected', badSound.ok === false, badSound.error);
+    check('set_volume', (await req({ type: 'set_volume', volume: 55 })).ok);
+    await req({ type: 'get_status' });
+    await sleep(100);
+    check('volume in status', lastStatus?.volume === 55, `volume=${lastStatus?.volume}`);
+    const sdInfo = await req({ type: 'get_sd' });
+    check('get_sd', sdInfo.ok && typeof sdInfo.sd?.state === 'string', `state=${sdInfo.sd?.state} used=${sdInfo.sd?.used_mb} MB`);
+    if (sdInfo.sd?.state === 'ok') {
+      const t = await req({ type: 'sd_test' });
+      check('sd_test', t.ok && t.test?.bytes > 0, t.error ?? `${t.test?.bytes} B`);
+    }
+    const noConfirm = await req({ type: 'sd_erase' });
+    check('sd_erase without confirm rejected', noConfirm.ok === false, noConfirm.error);
+    if (process.env.ERASE_SD === '1') {
+      check('sd_erase', (await req({ type: 'sd_erase', confirm: 'ERASE' })).ok);
+      for (let i = 0; i < 100 && (await req({ type: 'get_status' })) && lastStatus?.sd !== 'busy'; i++) await sleep(50);
+      for (let i = 0; i < 600 && lastStatus?.sd === 'busy'; i++) await sleep(100);
+      const after = await req({ type: 'get_sd' });
+      check('sd erased', after.sd?.last_result && (after.sd?.count ?? 0) === 0, after.sd?.last_result);
+    }
 
     const files = await req({ type: 'list_files' });
     check('list_files', files.files?.some((f) => f.path === '/skills/nod.json'), `${files.files?.length} files`);
