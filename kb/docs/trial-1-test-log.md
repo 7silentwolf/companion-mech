@@ -48,3 +48,9 @@ Firmware comms-0.5.0 + move-0.3.0 (flashed and confirmed over Wi-Fi). App: Teach
 - Note: `test1` on the robot was made before the fix and has no get-ready step. Delete it and teach it again.
 - The robot was left in E-STOP (app STOP) at the end of the session. Release it from the app with the robot in view.
 
+
+## Session 3: 2026-12-02, speaker and SD card
+Firmware comms-0.6.0, then 0.6.1 (diagnostics) + move-0.3.0. Wiring: SD on its own SPI bus (SCK 15, MOSI 4, MISO 14, CS 13), SD power from PCA9685 channel 15. No breadboard.
+- Speaker, first try: silent. The app's speaker check showed BCLK, LRC and DIN all toggling, so the S3 was sending sound. **Fix:** amp VIN/GND moved from the S3's 5V pin to the PCA9685 power pins. Sound works. (Which PCA9685 pins to confirm: channel 14 V+/GND is intended.)
+- SD card: not usable yet. Probe at 400 kHz: card answers, 121 MB, standard-capacity SD, blank. Mount at 10/4 MHz fails, and the app's Format failed ("No card answered"). Continue 2026-12-03 (`decisions-and-next-steps.md` → Current step).
+- Wi-Fi: after each flash the first join failed and the 30 s retry worked.

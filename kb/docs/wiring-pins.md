@@ -47,8 +47,8 @@ Both boards use 3.3V signals, so no level shifter is needed.
 | Display | CS | GPIO10 |
 | Display | DC | GPIO9 |
 | Display | RST | GPIO8 |
-| I2S amp (MAX98357A) | VIN | 5V |
-| I2S amp | GND | GND |
+| I2S amp (MAX98357A) | VIN | **PCA9685 channel 14, middle pin (V+, 5V)**, not the S3 |
+| I2S amp | GND | **PCA9685 channel 14, outer pin (GND)** |
 | I2S amp | BCLK | GPIO5 |
 | I2S amp | LRC | GPIO6 |
 | I2S amp | DIN | GPIO7 |
@@ -65,7 +65,7 @@ Notes:
 - Display pin names differ between modules. On ours **A0 = DC** (→ GPIO9), SDA = MOSI, SCL = SCK, RES = RST. If A0 isn't connected, the screen shows only grainy static. "SDA" on many displays means MOSI, and some call CS "CE".
 - The speaker (3W, 4 ohm) connects to the amp's output terminals. Keep speaker wires away from servo wires to reduce noise.
 - Amp pin names vary: LRC = LRCLK = WS, BCLK = BCK = SCK, DIN = SDIN = DATA. The amp's **SD** pin is its shutdown/channel pin, nothing to do with the SD card: leave it unconnected. Solder the amp's header pins; jumpers pushed onto unsoldered pins don't make contact.
-- No sound but the app's speaker check says the signals are fine: the amp has no power or GND. Try VIN on PCA9685 channel 14's middle pin (V+ 5V) and GND on its outer pin.
+- **Amp power (2026-12-02):** the S3's 5V pin gave the amp no usable power (no sound, although the app's speaker check showed the S3 sending signals). Powered from the PCA9685 the sound works. To confirm on 2026-12-03: which PCA9685 pins exactly. Channel 14 middle pin = V+ (5V, servo adapter) is the intended one. The end header's VCC is only 3.3V from the movement ESP32 and should not feed the amp. The servo adapter must be on for sound and for the SD card.
 - The SD card has its **own SPI bus** (the S3's second SPI controller on GPIO15/4/14/13), so no pin is shared with the display (GPIO12/11). Changed 2026-12-02 because GPIO12/11 were already taken. Wire and test one part at a time.
 - **SD power (2026-12-02):** the S3's 3V3 pins are used by the display VCC and backlight, and its 5V pin by the amp, so the SD module takes power from the PCA9685's free channel 15 (V+ = 5V from the servo adapter). This is only OK for an SD module with its own 3.3V regulator (3-leg chip such as AMS1117 / 662K); a module without one must get 3.3V (e.g. the PCA9685's end-header VCC pin). The 5V servo adapter must be on for the SD card to work. Channel 15's signal pin stays unused. Ground is shared through the UART link's GND. No breadboard is used.
 

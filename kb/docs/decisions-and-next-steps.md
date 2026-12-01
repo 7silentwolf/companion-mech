@@ -30,17 +30,17 @@
 7. Prototype budget.
 8. Final product name (check trademark).
 
-## Current step (2026-11-25)
-The full loop already worked on 2026-11-23 (`trial-1-test-log.md`). Since then, new firmware: comms-0.4.0 (face, colours, QR Wi-Fi setup, Wi-Fi saved on the board) and move-0.2.1 (PCA9685 check, replies to typed commands). Next:
-0. Laptop: check the disk health and keep a backup (see `dev-setup.md`). Push after every session.
-1. Flash move-0.3.0 and comms-0.5.0 (both compile; includes the PCA9685 check and Step 2 "alive").
-2. On the S3 (comms-0.4.0), save the home Wi-Fi once with the setup QR codes. The old `wifi_config.h` is gone, so it starts in setup mode.
-3. Check the new face (pupils, mouth, colours) and the mode colour switch from the app.
-4. Calibrate the servos in the app (Setup tab): horns off, find safe min/max, upload the profile.
-5. Cardboard arm/head mock-up: test Wave, Nod, Dance.
-6. Try training (Train tab) and confirm the updated skill files land on the robot (Robot tab → List files).
-6b. Try Teach mode on the real arm: teach "jab" (guard → punch → guard), save it, build a combo, and train it. If "raise hand" goes down, switch on "Reversed" for that joint in Setup.
-7. Then the speaker (MAX98357A already wired on GPIO5/6/7; firmware not written yet), later the SD card. Optional: PCA9685 OE → GPIO4 for a hardware stop.
+## Current step (2026-12-02, resume 2026-12-03)
+Flashed: comms-0.6.1 (S3) + move-0.3.0. Speaker and SD card are wired; the app has Robot tab → Sound & SD card. Robot IP was 192.168.1.24 (`mechakin.local`). After every flash, its first Wi-Fi join failed and the 30 s retry worked.
+1. **Confirm the amp power pins.** Sound works with the amp on the PCA9685 ("VCC and GND"). The KB assumes channel 14's middle pin (V+, 5V from the servo adapter) and its outer GND. If it is on the end header's VCC (3.3V from the movement ESP32), move it to V+. Update `wiring-pins.md` if it differs.
+2. **SD card still can't be used.** Facts so far:
+   - At 400 kHz the card answers and reports as a 121 MB standard-capacity "SD" card, blank (no boot signature in sector 0).
+   - Mounting fails at 10 and 4 MHz, and **Format failed** (the app showed "No card answered").
+   - So: either the card is a small old card that formats badly, or the bus is unreliable above 400 kHz (long jumpers, a loose or unsoldered pin, the module's level shifter). If the card's label says 8/16 GB, the size read is wrong, which points to a signal problem.
+   - Next: check the card's printed size. Try formatting it FAT32 on the laptop (a card reader + `mkfs.vfat`, or the Disks app) and/or try another card. Firmware: report the exact FatFs error codes, mount and format at 400 kHz-1 MHz, and add a raw read/write test at low speed.
+3. Then: the remaining Teach-mode issue (user said 2026-11-27 it "is not working as expected still"; details not given yet). Calibration, cardboard mock-up, Train on the real robot, as before.
+
+Earlier steps (flash, Wi-Fi setup, face check) are done.
 
 ## Later roadmap
 Digital twin + validation -> JSON movement engine -> Android app -> AI action generation -> one creature prototype with simulated abilities -> two-robot arena test -> parent interviews, BIS and data-protection review, IP registration -> capsule pilot batch.
@@ -63,3 +63,4 @@ Digital twin + validation -> JSON movement engine -> Android app -> AI action ge
 - 2026-12-02: SD card moved to its own SPI bus: SCK GPIO15, MOSI GPIO4 (MISO GPIO14, CS GPIO13 unchanged). GPIO12/11 stay display-only, so no shared wires. Also fixed the diagram: the S3 link RX is GPIO18 (as in the firmware), not GPIO16.
 - 2026-12-02: comms-0.6.0 (compiled, not flashed yet): speaker test sounds + saved volume (I2S, background task), microSD on its own SPI bus with check, 64 KB read/write test and erase (deletes all, or formats an unreadable card; needs confirm "ERASE"; runs in background). App: Sound & SD card on the Robot tab. Mock + smoke test updated.
 - 2026-12-02: Hardware test of comms-0.6.0: SD and sound both failed. comms-0.6.1 adds diagnostics. SD probe: the card answers (wiring OK), 121 MB standard SD, blank (never formatted), so it just needs Format (exFAT isn't supported by the ESP32 core, only FAT). Speaker check: BCLK/LRC/DIN all toggle, so the S3 sends sound and the fault is at the amp (power/GND, amp SD pin, unsoldered headers, speaker wires). Wiring page: backlight wire and amp SD/GAIN pins (leave unconnected) added. Default volume 60, louder curve.
+- 2026-12-02: Sound works with the amp powered from the PCA9685 instead of the S3's 5V pin (the S3's 5V pin gave no usable power). Diagram and tables: amp VIN/GND on PCA9685 channel 14 (V+/GND). SD card: found at 400 kHz (121 MB, blank) but mount and format fail; continue 2026-12-03 (see Current step).
