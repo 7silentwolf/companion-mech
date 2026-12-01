@@ -51,8 +51,8 @@ Both boards use 3.3V signals, so no level shifter is needed.
 | I2S amp | BCLK | GPIO5 |
 | I2S amp | LRC | GPIO6 |
 | I2S amp | DIN | GPIO7 |
-| SD card | SCK | GPIO12 (shared with display) |
-| SD card | MOSI | GPIO11 (shared with display) |
+| SD card | SCK | GPIO15 (own SPI bus, not shared) |
+| SD card | MOSI | GPIO4 (own SPI bus, not shared) |
 | SD card | MISO | GPIO14 |
 | SD card | CS | GPIO13 |
 | SD card | VCC | **PCA9685 channel 15, middle pin (V+, 5V)**, not the S3 |
@@ -62,9 +62,8 @@ Notes:
 - Display backlight: connect the display's LED / BL / BLK pin to 3V3, or the screen stays dark. (It isn't in the table above.)
 - Display pin names differ between modules. On ours **A0 = DC** (→ GPIO9), SDA = MOSI, SCL = SCK, RES = RST. If A0 isn't connected, the screen shows only grainy static. "SDA" on many displays means MOSI, and some call CS "CE".
 - The speaker (3W, 4 ohm) connects to the amp's output terminals. Keep speaker wires away from servo wires to reduce noise.
-- Wire the SD card and display on the shared SPI lines one at a time, and test each before adding the next.
+- The SD card has its **own SPI bus** (the S3's second SPI controller on GPIO15/4/14/13), so no pin is shared with the display (GPIO12/11). Changed 2026-12-02 because GPIO12/11 were already taken. Wire and test one part at a time.
 - **SD power (2026-12-02):** the S3's 3V3 pins are used by the display VCC and backlight, and its 5V pin by the amp, so the SD module takes power from the PCA9685's free channel 15 (V+ = 5V from the servo adapter). This is only OK for an SD module with its own 3.3V regulator (3-leg chip such as AMS1117 / 662K); a module without one must get 3.3V (e.g. the PCA9685's end-header VCC pin). The 5V servo adapter must be on for the SD card to work. Channel 15's signal pin stays unused. Ground is shared through the UART link's GND. No breadboard is used.
-- SCK (GPIO12) and MOSI (GPIO11) each carry two wires (display + SD): use a Y jumper or two wires in one female connector.
 
 ## Assembly order
 1. Movement ESP32 + PCA9685 + one servo (no horn), then servos 2 and 3.
