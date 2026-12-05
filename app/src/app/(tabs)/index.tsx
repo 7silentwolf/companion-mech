@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Alert, Switch, Text, View } from 'react-native';
-import { SoundSdCard } from '../../components/SoundSdCard';
+import { SoundCard } from '../../components/SoundCard';
 import { Button, Card, Chip, Field, Muted, Row, Screen, colors, styles } from '../../components/ui';
 import { EYE_STYLES } from '../../lib/defaults';
 import { parseCommand } from '../../lib/engine';
@@ -182,10 +182,10 @@ export default function RobotScreen() {
         </Card>
       ) : null}
 
-      <SoundSdCard />
+      <SoundCard />
 
       <Card title="Robot storage">
-        <Muted>Send the digital twin, modes, skills and training record to the robot's flash.</Muted>
+        <Muted>Your moves are saved on this phone; the app sends a move each time it plays. Sync sends the joint limits and modes (the robot enforces them), plus a copy of the moves for its idle life.</Muted>
         <Button
           label="Sync everything to robot"
           disabled={!connected || busy}

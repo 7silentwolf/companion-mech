@@ -20,13 +20,18 @@
 - "Alive" lives on the robot (S3), so it works without the phone: idle life, sleep, reactions, mood and energy. Kid-friendly rules: mood never drops below 30, no punishment, idle head motion only when no app is connected.
 - The movement board enforces all safety limits itself and keeps its own copy of the joint limits, so it stays safe even if the S3 or Wi-Fi fails.
 
+- **2026-12-05: one all-in-one humanoid prototype first** (`humanoid-prototype-plan.md`). Product questions (children, age limits, child-safety rules, capsules) are parked for the prototype. Engineering safety (limits, E-STOP) stays.
+- Wheels: 2 DC gear motors + TB6612FNG on the movement ESP32 (chosen over 360° servos). Camera: separate ESP32-CAM streaming to the app, with control buttons on the video screen.
+- Storage: everything on the phone. The SD card is dropped; the app sends a move each time it plays.
+- Training by written instructions (sentences naming the parts) → step plan, no AI (`app/src/lib/script.ts`).
+
 ## Open decisions
 1. Capsule contents: complete creature / unfolding creature / body shell on common base?
 2. What is the surprise: whole creature or rarity/traits?
 3. Size: 10-15 cm / 20-30 cm / 30-50 cm?
 4. Competition style: physical contact / sensor scoring / hybrid?
 5. Training depth: behaviour-based / programmable / both?
-6. Locomotion for v1: wheels / four legs / two legs?
+6. ~~Locomotion for v1~~: decided 2026-12-05, wheels (DC gear motors).
 7. Prototype budget.
 8. Final product name (check trademark).
 
@@ -68,3 +73,5 @@ Digital twin + validation -> JSON movement engine -> Android app -> AI action ge
 - 2026-12-05: Wi-Fi setup without typing the name. Android doesn't let apps read the phone's saved networks or passwords, so: the robot scans (`scan_wifi`, comms-0.6.3, flashed) and the app lists the 2.4 GHz networks it hears to tap; the password can be read from the phone's own Wi-Fi Share QR (screenshot → expo-image-picker + expo-camera `scanFromURLAsync`, or live camera scan of another phone). Parser `app/src/lib/wifiqr.ts` with tests (26 app tests). Not yet tested on the robot (it was on its hotspot, away from the saved network).
 - 2026-12-05: comms-0.6.4 (flashed): the QR setup page shows nearby networks in a dropdown (signal, lock, saved one pre-selected) and asks only for the password; "Other / hidden network" for typing a name. Robot now on "Dreamsvision Thekkilakadan" (IP 192.168.1.10). `scan_wifi` tested on the robot: 3 networks found.
 - 2026-12-05: comms-0.7.0 (flashed): face and sound in sync. App sounds show a matching face; the mouth animates with any sound; reactions play matching sounds (wake, yawn, levelup, happy, sad, confused, chirp on hello, alert on E-STOP, beep on release), with an app switch (`set_sound_fx`, saved). New sounds: confused, wake, yawn, levelup. Checked on the robot: chirp → happy face, sad → sad face.
+- 2026-12-05: New direction: one all-in-one humanoid prototype (5 servos, wheels with DC motors + TB6612FNG, ESP32-CAM live video with control buttons, written-instruction training, phone-only storage). Product/child questions parked. App: Teach tab → "Write it" (sentences → plan → play → save on phone, 9 new tests, 35 in total); step-by-step teaching also saves on the phone only; SD section removed from the app (Sound card only).
+- 2026-12-05: comms-0.7.1 (flashed): SD card off in firmware (`USE_SD 0`, pins free, SD commands reply with an error).

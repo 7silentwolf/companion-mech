@@ -4,9 +4,10 @@ import Slider from '@react-native-community/slider';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { Button, Card, Chip, Field, Muted, Row, Screen, colors, styles } from '../../components/ui';
+import { WriteTeach } from '../../components/WriteTeach';
 import { skillDurationMs } from '../../lib/engine';
 import { useRobot } from '../../lib/robot';
-import { paths, useStore } from '../../lib/store';
+import { useStore } from '../../lib/store';
 import {
   applyTeachCommand,
   buildCombo,
@@ -21,7 +22,7 @@ import {
   type TeachResult,
   type TeachState,
 } from '../../lib/teach';
-import type { Mode, Skill, SkillStep } from '../../lib/types';
+import type { Skill, SkillStep } from '../../lib/types';
 
 const SEND_EVERY_MS = 60;
 
@@ -74,7 +75,7 @@ function describeSteps(steps: SkillStep[]): string[] {
   return lines;
 }
 
-export default function TeachScreen() {
+function StepTeach() {
   const { data, activeMode, saveSkill } = useStore();
   const robot = useRobot();
   const connected = robot.conn === 'connected';
@@ -116,20 +117,9 @@ export default function TeachScreen() {
     if (r.message) say({ who: 'robot', text: r.message + offline, ok: r.ok });
   };
 
-  const uploadNew = async (skill: Skill) => {
-    if (!connected) return ' Connect and sync to put it on the robot.';
-    try {
-      await robot.putFile(paths.skill(skill.skill_id), skill);
-      // New skills join every mode; send the active mode's updated allow-list too.
-      if (activeMode && !activeMode.allowed_skills.includes(skill.skill_id)) {
-        const mode: Mode = { ...activeMode, allowed_skills: [...activeMode.allowed_skills, skill.skill_id] };
-        await robot.putFile(paths.mode(mode.mode_id), mode);
-      }
-      return ' Saved on the robot too.';
-    } catch (e: any) {
-      return ` Robot upload failed: ${e?.message ?? e}`;
-    }
-  };
+  // Moves are saved on the phone only; the app sends a move to the robot each time it plays.
+  const uploadNew = async (_skill: Skill) => ' Saved on your phone.';
+
 
   const saveMove = async (name: string) => {
     const r = buildTaughtSkill(name, state.steps, data.profile, activeMode, data.skills, state.startPose);
@@ -355,5 +345,19 @@ export default function TeachScreen() {
         ))}
       </Card>
     </Screen>
+  );
+}
+
+/** Teach tab: step by step (words/buttons, live) or written sentences. */
+export default function TeachScreen() {
+  const [how, setHow] = useState<'steps' | 'write'>('steps');
+  return (
+    <View style={{ flex: 1, backgroundColor: colors.bg }}>
+      <Row style={{ justifyContent: 'center', paddingTop: 10, paddingHorizontal: 16 }}>
+        <Chip label="Step by step" active={how === 'steps'} onPress={() => setHow('steps')} />
+        <Chip label="Write it" active={how === 'write'} onPress={() => setHow('write')} />
+      </Row>
+      {how === 'write' ? <WriteTeach /> : <StepTeach />}
+    </View>
   );
 }

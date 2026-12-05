@@ -1,4 +1,4 @@
-# Parts List (updated 2026-11-25)
+# Parts List (updated 2026-12-05)
 Prices are rough estimates. Search terms work on Amazon.in or Robu.in.
 
 ## Bought for trial 1
@@ -8,7 +8,17 @@ Prices are rough estimates. Search terms work on Amazon.in or Robu.in.
 - USB data cables for both boards (working, both flashed)
 - Stop button, wired to the movement board
 
-## Still check or buy (from photo review)
+## To buy for the all-in-one humanoid (2026-12-05)
+Details and reasons in `humanoid-prototype-plan.md`.
+1. 2 × micro servos for the left arm (same type as the others, e.g. MG90S)
+2. TB6612FNG motor driver module
+3. 2 × DC gear motors with wheels (TT "BO" 3-6 V, or N20) + caster wheel + chassis plate
+4. ESP32-CAM (AI-Thinker, OV2640) + ESP32-CAM-MB USB programmer
+5. Battery power: 2 × 18650 cells, 2S holder, 2S BMS board, charger, 5 V 5 A buck converter (XL4015), power switch
+
+In hand since: 5V 3A adapter, 3W 4 ohm speaker (working). The microSD module is no longer used (moves are saved on the phone).
+
+## Earlier list (trial 1)
 1. 5V 3A power adapter + DC jack screw terminal (needed before servo test; servos must not run from ESP32 pins)
 2. 3W 4 ohm speaker (not in hand yet; first test runs without sound)
 3. microSD module + 16GB card (not in hand yet; first test uses the S3's flash)

@@ -1,7 +1,7 @@
 // MechaKin COMMS controller (ESP32-S3): Wi-Fi + app WebSocket, storage (LittleFS),
 // modes, 1.8" ST7735 display (eyes + status), and the UART link to the movement ESP32.
-// Stage B in kb/docs/wiring-pins.md. Speaker (MAX98357A, I2S) plays test sounds;
-// the microSD card (own SPI bus) can be checked, tested and erased from the app.
+// Stage B in kb/docs/wiring-pins.md. Speaker (MAX98357A, I2S) plays sounds with matching faces;
+// the microSD code is kept but off (USE_SD 0): moves are saved on the phone.
 // Protocol: kb/docs/app-robot-protocol.md
 //
 // Libraries: WebSockets (Markus Sattler), ArduinoJson (7.x),
@@ -47,7 +47,7 @@ uint8_t ff_sd_initialize(uint8_t pdrv);
 #endif
 
 // ---------------- Settings ----------------
-#define FW_VERSION "comms-0.7.0"
+#define FW_VERSION "comms-0.7.1"
 #define PROTO_VERSION 1
 #define AP_SSID "MechaKin-001"
 #define AP_PASS "mechakin123"
@@ -71,6 +71,7 @@ uint8_t ff_sd_initialize(uint8_t pdrv);
 #define I2S_BCLK 5  // MAX98357A BCLK
 #define I2S_LRC 6   // MAX98357A LRC
 #define I2S_DIN 7   // MAX98357A DIN
+#define USE_SD 0    // SD card dropped 2026-12-05 (moves are saved on the phone); 1 = use it again
 #define SD_SCK 15   // microSD, own SPI bus (not shared with the display)
 #define SD_MOSI 4
 #define SD_MISO 14
@@ -1704,6 +1705,7 @@ void sdEraseTask(void *) {
 }
 
 void sdInit() {
+  if (!USE_SD) return;  // pins 4/13/14/15 stay free
   if (sdMount(false)) Serial.printf("SD card %s, %lu MB\n", sdTypeName(), (unsigned long)(SD.cardSize() / (1024 * 1024)));
   else Serial.println("SD card not readable (none, wiring, or not FAT32)");
 }
@@ -1981,6 +1983,8 @@ void handleAppMessage(uint8_t num, uint8_t *payload, size_t length) {
       broadcastStatus();
     }
 #if HAS_SOUND_SD
+  } else if (!USE_SD && (strcmp(type, "get_sd") == 0 || strcmp(type, "sd_test") == 0 || strcmp(type, "sd_erase") == 0)) {
+    error = "SD card not used: moves are saved on the phone";
   } else if (strcmp(type, "get_sd") == 0 || strcmp(type, "sd_test") == 0) {
     if (sdState == SD_BUSY) error = "SD card is busy (erasing), try again soon";
     else if (hasId) {

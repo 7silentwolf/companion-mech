@@ -53,7 +53,7 @@ Both boards use 3.3V signals, so no level shifter is needed.
 | I2S amp | LRC | GPIO6 |
 | I2S amp | DIN | GPIO7 |
 | I2S amp | SD (shutdown), GAIN | **not connected** (amp SD to GND turns the amp off; it is not the SD card) |
-| SD card | SCK | GPIO15 (own SPI bus, not shared) |
+| SD card (**removed 2026-12-05**, moves are saved on the phone; these pins are free now) | SCK | GPIO15 (own SPI bus, not shared) |
 | SD card | MOSI | GPIO4 (own SPI bus, not shared) |
 | SD card | MISO | GPIO14 |
 | SD card | CS | GPIO13 |

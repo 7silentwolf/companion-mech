@@ -38,6 +38,8 @@ export interface Skill {
   /** Which training stat this skill builds. */
   stat?: StatName;
   repeat?: number; // play the step list this many times (default 1)
+  /** Written training: the sentences this move was made from (kept on the phone for editing). */
+  script?: string;
   duration_ms?: number; // informational; computed by the app
   /** Set when this skill was built as a combo of other skills (their ids, in order). */
   combo?: string[];

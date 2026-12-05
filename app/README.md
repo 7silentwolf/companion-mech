@@ -5,8 +5,8 @@ The phone is the robot's brain and microphone. This app connects to the robot ov
 
 | Tab | What it does |
 |---|---|
-| **Robot** | Connect, Feelings (mood, energy, asleep, idle-life switch), pick a mode, talk to the robot (type, or dictate with the keyboard mic), quick-play skills, display (eyes) test, Sound & SD card (sounds with matching faces, volume, reaction-sounds switch, SD check / read-write test / erase), movement-board warning, sync files to the robot, log |
-| **Teach** | Teach a move with words or buttons ("raise right hand", "a bit lower", "good", "faster", "play it", "save as jab"), fine-tune sliders, and combos ("combo jab jab cross"). No AI: fixed words, works offline |
+| **Robot** | Connect, Feelings (mood, energy, asleep, idle-life switch), pick a mode, talk to the robot (type, or dictate with the keyboard mic), quick-play skills, display (eyes) test, Sound (sounds with matching faces, volume, reaction-sounds switch, speaker check), movement-board warning, sync files to the robot, log |
+| **Teach** | **Write it:** write sentences ("raise right arm, then bend right elbow halfway and turn head left; wait 1 second; go home"), see the step plan, play it, save it on the phone. **Step by step:** teach a move with words or buttons ("raise right hand", "a bit lower", "good", "faster", "play it", "save as jab"), fine-tune sliders, and combos ("combo jab jab cross"). No AI: fixed words, works offline |
 | **Skills** | Skill library. Editor: steps, simultaneous moves, repeat, limit check, auto-fix, play, upload, JSON import/export |
 | **Train** | Practice a skill, rate it 1-5 stars. The skill is tuned within safe limits, level/XP/stats update and get saved to the robot |
 | **Setup** | Digital twin: joints, channels, min/home/max, speed, calibration test buttons. Mode speed limits, eyes and allowed skills. Robot Wi-Fi (pick from the robot's scan; password typed or read from the phone's Wi-Fi Share QR via screenshot or camera). Robot ID |
@@ -48,6 +48,7 @@ npm run typecheck
 
 ## Code map
 - `src/app/`: screens (Expo Router). `(tabs)/` holds the five tabs (Robot, Teach, Skills, Train, Setup), `skill/[id].tsx` the skill editor
+- `src/lib/script.ts`: written training: sentences → step plan → limit-checked skill (unit-tested in `script.test.ts`)
 - `src/lib/teach.ts`: Teach mode: word understanding, pose corrections, undo, faster/slower, saving moves and combos (unit-tested in `teach.test.ts`)
 - `src/lib/engine.ts`: pure logic (validation against the digital twin, timeline, auto-fix, training, command parsing), unit-tested
 - `src/lib/robot.tsx`: WebSocket client, acks, heartbeat, E-STOP
