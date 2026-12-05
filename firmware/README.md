@@ -51,11 +51,11 @@ App → Robot tab → robot IP, port **81** → Connect → **Sync everything to
 - The movement board keeps its own copy of the joint limits, so it boots safe.
 
 ## Changing Wi-Fi (no re-upload needed)
-The S3 remembers the Wi-Fi in its own flash. To move it to another network:
+The S3 remembers the Wi-Fi in its own flash. **Every power-on or restart (comms-0.6.2+)** shows the setup QR codes and opens the **MechaKin-001** hotspot for 60 s (seconds left in the top-right corner, green once the saved Wi-Fi has joined), while it joins the saved Wi-Fi in the background. Scan the QR within that time to change the Wi-Fi; while someone is on the hotspot the window stays open. If nobody scans, it carries on with the saved Wi-Fi, or stays on the QR if the saved Wi-Fi isn't there. To move it to another network:
 - **From the app:** Setup tab → Robot Wi-Fi → name + password → Send. The robot restarts on the new network; read the new IP on its display.
 - **Without the app:** if the robot can't join its saved Wi-Fi at power-on (new place, changed password), it opens the **MechaKin-001** hotspot and setup page by itself. Join it and pick the new network.
 - **Forget it:** hold the S3's **BOOT** button for 3 seconds. It forgets the Wi-Fi and opens the setup hotspot.
-- While in setup mode it retries the saved Wi-Fi every 30 s (when nobody is on the hotspot), so a router that was slow to start is fine.
+- While in setup mode it retries the saved Wi-Fi every 30 s (when nobody is on the hotspot), so a router that was slow to start is fine. When a retry works it switches to normal mode without restarting. In the 60 s boot window it tries again every 12 s (the first join after power-on often fails).
 - The QR codes are pre-made in `mechakin_comms/setup_qr.h`. If you change `AP_SSID`/`AP_PASS`, regenerate it: `cd tools/qr-gen && npm install && AP_SSID=... AP_PASS=... npm start`.
 - `wifi_config.h` is optional. If present, it's only the starting default before anything is saved.
 

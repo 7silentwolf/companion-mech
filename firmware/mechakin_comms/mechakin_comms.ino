@@ -47,7 +47,7 @@ uint8_t ff_sd_initialize(uint8_t pdrv);
 #endif
 
 // ---------------- Settings ----------------
-#define FW_VERSION "comms-0.6.1"
+#define FW_VERSION "comms-0.6.2"
 #define PROTO_VERSION 1
 #define AP_SSID "MechaKin-001"
 #define AP_PASS "mechakin123"
@@ -55,6 +55,7 @@ uint8_t ff_sd_initialize(uint8_t pdrv);
 #define PIN_WIFI_RESET 0         // the board's BOOT button
 #define WIFI_RESET_HOLD_MS 3000
 #define WIFI_JOIN_TIMEOUT_MS 15000
+#define BOOT_SETUP_MS 60000      // after every power-on/restart: show the setup QR + hotspot this long
 #define SETUP_RETRY_MS 30000     // in setup mode, retry the saved network this often (if nobody is on the hotspot)
 
 #if CONFIG_IDF_TARGET_ESP32S3
@@ -431,6 +432,7 @@ bool setupMode = false;  // hotspot + setup page are running
 uint32_t restartAt = 0;  // when > 0: restart at this millis()
 uint32_t bootDownSince = 0;
 uint32_t lastSetupRetry = 0;
+uint32_t bootSetupUntil = 0;  // > 0 during the boot setup window (QR shown, saved Wi-Fi joining in the background)
 char wifiSsid[33] = "";
 char wifiPass[65] = "";
 
@@ -572,17 +574,30 @@ bool joinWifi(uint32_t timeoutMs) {
   return WiFi.status() == WL_CONNECTED;
 }
 
+// Every power-on/restart: show the setup QR and hotspot for BOOT_SETUP_MS, so the Wi-Fi can
+// always be changed, while the saved Wi-Fi is joined in the background. When the window ends
+// with nobody on the hotspot: carry on with the saved Wi-Fi if it joined, else stay in setup.
 void startWifi() {
   loadWifiCreds();
-  WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);  // ride out short router outages
-  if (joinWifi(WIFI_JOIN_TIMEOUT_MS)) {
-    ipText = WiFi.localIP().toString();
-    Serial.printf("Connected. Robot IP: %s  port %d\n", ipText.c_str(), WS_PORT);
-    return;
-  }
-  Serial.println(wifiSsid[0] ? "Could not join the saved Wi-Fi" : "No Wi-Fi saved yet");
   startSetupMode();
+  bootSetupUntil = millis() + BOOT_SETUP_MS;
+  if (wifiSsid[0]) {
+    WiFi.begin(wifiSsid, wifiPass);
+    Serial.printf("Joining Wi-Fi \"%s\" in the background, setup QR shown for %d s\n", wifiSsid, BOOT_SETUP_MS / 1000);
+  } else {
+    Serial.println("No Wi-Fi saved yet");
+  }
+}
+
+void endSetupMode() {
+  dns.stop();
+  portal.stop();
+  WiFi.softAPdisconnect(true);  // hotspot off, stays connected to the home Wi-Fi
+  setupMode = false;
+  ipText = WiFi.localIP().toString();
+  displayDirty = true;
+  Serial.printf("Connected. Robot IP: %s  port %d\n", ipText.c_str(), WS_PORT);
 }
 
 void wifiLoop() {
@@ -590,12 +605,38 @@ void wifiLoop() {
   if (setupMode) {
     dns.processNextRequest();
     portal.handleClient();
+    // The first join after power-on often fails at once (the router ignores the first try):
+    // during the window, start it again every 12 s until it works.
+    static uint32_t lastBegin = 0;
+    if (bootSetupUntil && wifiSsid[0] && WiFi.status() != WL_CONNECTED && now - lastBegin > 12000) {
+      if (lastBegin) {
+        Serial.println("Saved Wi-Fi not joined yet, trying again");
+        WiFi.disconnect();
+        WiFi.begin(wifiSsid, wifiPass);
+      }
+      lastBegin = now;
+    }
+    static bool reported = false;
+    if (bootSetupUntil && !reported && WiFi.status() == WL_CONNECTED) {
+      reported = true;
+      Serial.printf("Saved Wi-Fi joined (IP %s), hotspot stays on until the setup window ends\n", WiFi.localIP().toString().c_str());
+    }
+    if (bootSetupUntil && (int32_t)(now - bootSetupUntil) >= 0) {
+      // Someone is on the hotspot (setting up): keep the window open a little longer.
+      if (WiFi.softAPgetStationNum() > 0 || restartAt) bootSetupUntil = now + 5000;
+      else {
+        bootSetupUntil = 0;
+        lastSetupRetry = now;
+        if (WiFi.status() == WL_CONNECTED) endSetupMode();
+        else Serial.println(wifiSsid[0] ? "Could not join the saved Wi-Fi, staying in setup mode" : "Staying in setup mode");
+      }
+    }
     // The router may just have been slow to start: retry the saved network now and then,
     // but only while nobody is using the hotspot (retrying disturbs the hotspot briefly).
-    if (wifiSsid[0] && !restartAt && WiFi.softAPgetStationNum() == 0 && now - lastSetupRetry > SETUP_RETRY_MS) {
+    if (!bootSetupUntil && wifiSsid[0] && !restartAt && WiFi.softAPgetStationNum() == 0 && now - lastSetupRetry > SETUP_RETRY_MS) {
       lastSetupRetry = now;
       Serial.println("Retrying saved Wi-Fi");
-      if (joinWifi(8000)) scheduleRestart(500);  // restart cleanly into normal mode
+      if (joinWifi(8000)) endSetupMode();  // no restart: that would show the boot setup window again
       lastSetupRetry = millis();
     }
   }
@@ -898,6 +939,19 @@ void displayLoop() {
       lastWasSetup = true;
       nextSetupPageAt = now + 7000;
       drawSetupScreen();
+    }
+    // Boot setup window: seconds left in the top-right corner, then the face comes back.
+    static uint32_t lastSecs = 0;
+    uint32_t secs = bootSetupUntil ? (bootSetupUntil - now + 999) / 1000 : 0;
+    if (secs != lastSecs) {
+      lastSecs = secs;
+      tft.fillRect(134, 0, 26, 10, ST77XX_BLACK);
+      if (secs) {
+        tft.setTextSize(1);
+        tft.setTextColor(WiFi.status() == WL_CONNECTED ? ST77XX_GREEN : ST77XX_WHITE);
+        tft.setCursor(136, 1);
+        tft.printf("%lus", (unsigned long)secs);
+      }
     }
     displayDirty = false;
     return;
