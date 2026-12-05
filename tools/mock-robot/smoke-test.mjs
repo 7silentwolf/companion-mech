@@ -122,7 +122,15 @@ ws.onopen = async () => {
     check('get_wifi', w.ssid === 'NewHome', `ssid=${w.ssid}`);
 
     // Sound + SD card (comms-0.6)
-    check('play_sound', (await req({ type: 'play_sound', sound: 'chirp', volume: 30 })).ok);
+    check('play_sound', (await req({ type: 'play_sound', sound: 'sad', volume: 30 })).ok);
+    await req({ type: 'get_status' });
+    await sleep(100);
+    check('sound shows its face', lastStatus?.eyes === 'sad', `eyes=${lastStatus?.eyes}`);
+    check('set_sound_fx off', (await req({ type: 'set_sound_fx', on: false })).ok);
+    await req({ type: 'get_status' });
+    await sleep(100);
+    check('sound_fx in status', lastStatus?.sound_fx === false);
+    await req({ type: 'set_sound_fx', on: true });
     const badSound = await req({ type: 'play_sound', sound: 'trumpet' });
     check('unknown sound rejected', badSound.ok === false, badSound.error);
     check('set_volume', (await req({ type: 'set_volume', volume: 55 })).ok);

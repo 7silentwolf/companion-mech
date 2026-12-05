@@ -47,7 +47,7 @@ uint8_t ff_sd_initialize(uint8_t pdrv);
 #endif
 
 // ---------------- Settings ----------------
-#define FW_VERSION "comms-0.6.4"
+#define FW_VERSION "comms-0.7.0"
 #define PROTO_VERSION 1
 #define AP_SSID "MechaKin-001"
 #define AP_PASS "mechakin123"
@@ -151,7 +151,10 @@ struct SoundDef {
   const char *name;
   const Tone *tones;
   uint8_t count;
+  const char *face;  // face shown while the app plays this sound (nullptr = keep the face)
 };
+volatile uint8_t mouthOpen = 0;  // 0 = no sound; 1-10 = how far the mouth opens right now
+bool soundFx = true;             // reactions make sounds (Preferences "sound" / "fx")
 volatile uint8_t volume = 60;  // 0-100, saved in Preferences "sound"
 enum SdState : uint8_t { SD_NONE, SD_OK, SD_UNREADABLE, SD_BUSY };
 volatile SdState sdState = SD_NONE;
@@ -257,6 +260,7 @@ void fillStatus(JsonDocument &doc) {
   doc["asleep"] = asleep;
   doc["idle_life"] = idleLife;
   doc["volume"] = volume;
+  doc["sound_fx"] = soundFx;
   doc["sd"] = HAS_SOUND_SD ? sdStateText() : "none";
 }
 
@@ -817,6 +821,20 @@ void drawMouth(const char *style) {
   }
 }
 
+// Mouth while a sound plays: an open oval that follows the sound (bigger = higher note).
+void drawTalkMouth(uint8_t level) {
+  uint16_t c = modeColor;
+  tft.fillRect(MOUTH_X - 30, MOUTH_Y - 14, 60, 30, ST77XX_BLACK);
+  int h = 4 + level * 2, w = 18 + level;
+  tft.fillRoundRect(MOUTH_X - w / 2, MOUTH_Y - h / 2, w, h, min(h / 2, 9), c);
+  if (h > 9) tft.fillRoundRect(MOUTH_X - w / 2 + 3, MOUTH_Y - h / 2 + 3, w - 6, h - 6, min((h - 6) / 2, 7), ST77XX_BLACK);
+}
+
+void drawMouthNow() {
+  if (mouthOpen) drawTalkMouth(mouthOpen);
+  else drawMouth(currentEyes());
+}
+
 void drawEyes(bool closed) {
   drawEye(EYE_L_X, EYE_Y, currentEyes(), closed, true);
   drawEye(EYE_R_X, EYE_Y, currentEyes(), closed, false);
@@ -825,7 +843,7 @@ void drawEyes(bool closed) {
 void drawFace() {
   tft.fillRect(0, 10, 160, 92, ST77XX_BLACK);
   drawEyes(blinkClosed);
-  drawMouth(currentEyes());
+  drawMouthNow();
   if (asleep && strcmp(currentEyes(), "sleepy") == 0) {  // z Z
     tft.setTextColor(modeColor);
     tft.setTextSize(1);
@@ -1050,12 +1068,17 @@ void displayLoop() {
     nextGazeAt = now + 1500 + (esp_random() % 2500);
     eyesChanged = true;
   }
+  static uint8_t drawnMouth = 0;
+  bool mouthChanged = mouthOpen != drawnMouth;
+  drawnMouth = mouthOpen;
   if (displayDirty) {
     drawFace();
     drawStatusBar();
   } else if (eyesChanged) {
     drawEyes(blinkClosed);
-    drawMouth(currentEyes());  // happy eyes overlap the grin's corners
+    drawMouthNow();  // happy eyes overlap the grin's corners
+  } else if (mouthChanged) {
+    drawMouthNow();
   }
   displayDirty = false;
 }
@@ -1160,6 +1183,7 @@ void wakeUp() {
   asleep = false;
   aliveDirty = true;
   reactThen("surprised", 700, "happy", 1500);
+  reactSound("wake");
   Serial.println("Woke up");
 }
 
@@ -1191,20 +1215,25 @@ const char *handleReact(JsonDocument &msg) {
     if (msg["level_up"] | false) {
       reactThen("surprised", 600, "happy", 3000);
       banner("LEVEL UP!", 3500);
+      reactSound("levelup");
       setMood(mood + 8);
     } else if (score >= 60) {
       react("happy", 2500);
+      reactSound("happy");
       setMood(mood + 4);
     } else {
       react("sad", 2000);
+      reactSound("sad");
       setMood(mood + 1);  // practising still counts
     }
   } else if (strcmp(ev, "taught") == 0) {
     react("happy", 2500);
     banner("New move!", 2500);
+    reactSound("happy");
     setMood(mood + 5);
   } else if (strcmp(ev, "confused") == 0) {
     react("surprised", 1000);
+    reactSound("confused");
   } else if (msg["eyes"].is<const char *>()) {
     react(msg["eyes"] | "happy", constrain(msg["ms"] | 1500, 200, 10000));
   } else {
@@ -1224,7 +1253,10 @@ void aliveOnMovementState(const char *newState, bool newButton) {
     if (idlePlaying) idlePlaying = false;
     else if (strcmp(newState, "idle") == 0) react("happy", 1500);
   }
-  if (strcmp(mvState, "estop") == 0 && strcmp(newState, "idle") == 0) react("surprised", 1200);
+  if (strcmp(mvState, "estop") == 0 && strcmp(newState, "idle") == 0) {
+    react("surprised", 1200);
+    reactSound("beep");
+  }
 }
 
 void aliveLoop() {
@@ -1268,6 +1300,7 @@ void aliveLoop() {
     if (!yawnAt) {
       yawnAt = now;
       react("yawn", 2500);
+      reactSound("yawn");
       returnHeadHome();
     } else if (now - yawnAt > 2600) {
       yawnAt = 0;
@@ -1312,9 +1345,16 @@ const Tone SND_ALERT[] = {{880, 880, 150}, {660, 660, 150}, {880, 880, 150}, {66
 const Tone SND_SCALE[] = {{523, 523, 170}, {587, 587, 170}, {659, 659, 170}, {698, 698, 170},
                           {784, 784, 170}, {880, 880, 170}, {988, 988, 170}, {1047, 1047, 300}};
 const Tone SND_TONE[] = {{440, 440, 1000}};
+const Tone SND_CONFUSED[] = {{520, 720, 120}, {0, 0, 40}, {720, 430, 220}};
+const Tone SND_WAKE[] = {{400, 900, 150}, {900, 1400, 120}};
+const Tone SND_YAWN[] = {{700, 520, 500}, {520, 330, 700}};
+const Tone SND_LEVELUP[] = {{784, 784, 100}, {988, 988, 100}, {1175, 1175, 100}, {1568, 1568, 140}, {0, 0, 60}, {1568, 1568, 320}};
+// Name, tones, count, face while it plays (from the app; reactions set their own face).
 const SoundDef SOUNDS[] = {
-    {"beep", SND_BEEP, 1},   {"chirp", SND_CHIRP, 2}, {"happy", SND_HAPPY, 4}, {"sad", SND_SAD, 3},
-    {"alert", SND_ALERT, 4}, {"scale", SND_SCALE, 8}, {"tone", SND_TONE, 1},
+    {"beep", SND_BEEP, 1, "normal"},          {"chirp", SND_CHIRP, 2, "happy"},     {"happy", SND_HAPPY, 4, "happy"},
+    {"sad", SND_SAD, 3, "sad"},               {"alert", SND_ALERT, 4, "surprised"}, {"confused", SND_CONFUSED, 3, "surprised"},
+    {"wake", SND_WAKE, 2, "surprised"},       {"yawn", SND_YAWN, 2, "yawn"},        {"levelup", SND_LEVELUP, 6, "happy"},
+    {"scale", SND_SCALE, 8, "normal"},        {"tone", SND_TONE, 1, "normal"},
 };
 const int SOUND_COUNT = sizeof(SOUNDS) / sizeof(SOUNDS[0]);
 
@@ -1352,6 +1392,11 @@ void playToneBlocking(const Tone &t, float amp) {
       if (i < fade) env = (float)i / fade;
       else if (total - i < fade) env = (float)(total - i) / fade;
       float s = (t.f0 == 0) ? 0 : sinf(phase) * amp * env;
+      if (n == 0) {  // once per block (~8 ms): how wide the mouth opens, higher notes open wider
+        int lvl = (t.f0 == 0 || env < 0.4f) ? 1 : 3 + constrain((int)((f - 400) / 250), 0, 6);
+        if (t.ms > 400 && (i / (SOUND_RATE / 8)) % 2) lvl -= 2;  // long notes: a little wobble
+        mouthOpen = constrain(lvl, 1, 10);
+      }
       phase += 2.0f * PI * f / SOUND_RATE;
       if (phase > 2.0f * PI) phase -= 2.0f * PI;
       int16_t v = (int16_t)(s * 32767);
@@ -1370,7 +1415,9 @@ void soundTask(void *) {
     // Volume 0-100 -> amplitude. 100% = 70% of full scale: loud on a 3 W speaker
     // without clipping.
     float amp = 0.7f * (volume / 100.0f);
+    mouthOpen = 1;
     for (int k = 0; k < snd->count && !soundAbort; k++) playToneBlocking(snd->tones[k], amp);
+    if (uxQueueMessagesWaiting(soundQueue) == 0) mouthOpen = 0;  // back to the face's own mouth
     writeSilence(SOUND_RATE / 20);  // flush the DMA buffers with silence
   }
 }
@@ -1378,6 +1425,7 @@ void soundTask(void *) {
 void audioInit() {
   prefs.begin("sound", true);
   volume = prefs.getUChar("volume", 60);
+  soundFx = prefs.getBool("fx", true);
   prefs.end();
   i2s.setPins(I2S_BCLK, I2S_LRC, I2S_DIN);
   audioOk = i2s.begin(I2S_MODE_STD, SOUND_RATE, I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO);
@@ -1390,15 +1438,43 @@ void audioInit() {
   Serial.printf("Sound ready (volume %d)\n", volume);
 }
 
-// Returns an error text, or nullptr.
-const char *playSound(const char *name) {
-  if (!audioOk) return "sound not available (I2S failed to start)";
-  const SoundDef *snd = findSound(name);
-  if (!snd) return "unknown sound (try beep, chirp, happy, sad, alert, scale, tone)";
+uint32_t soundMs(const SoundDef *snd) {
+  uint32_t ms = 0;
+  for (int k = 0; k < snd->count; k++) ms += snd->tones[k].ms;
+  return ms;
+}
+
+void startSound(const SoundDef *snd) {
   soundAbort = true;  // a new sound cuts the old one short
   xQueueReset(soundQueue);
   xQueueSend(soundQueue, &snd, 0);
+}
+
+// From the app: play it and show the matching face while it plays. Returns an error text, or nullptr.
+const char *playSound(const char *name) {
+  if (!audioOk) return "sound not available (I2S failed to start)";
+  const SoundDef *snd = findSound(name);
+  if (!snd) return "unknown sound (try beep, chirp, happy, sad, alert, confused, wake, yawn, levelup, scale, tone)";
+  if (snd->face) {
+    react(snd->face, soundMs(snd) + 400);
+    displayDirty = true;
+  }
+  startSound(snd);
   return nullptr;
+}
+
+// A reaction's sound: the reaction already set the face. Silent when reaction sounds are off.
+void reactSound(const char *name) {
+  if (!audioOk || !soundFx) return;
+  const SoundDef *snd = findSound(name);
+  if (snd) startSound(snd);
+}
+
+void setSoundFx(bool on) {
+  soundFx = on;
+  prefs.begin("sound", false);
+  prefs.putBool("fx", on);
+  prefs.end();
 }
 
 void setVolume(int v) {
@@ -1635,6 +1711,8 @@ void sdInit() {
 void audioInit() {}
 const char *playSound(const char *) { return "this board has no speaker"; }
 void setVolume(int) {}
+void reactSound(const char *) {}
+void setSoundFx(bool) {}
 void sdInit() {}
 #endif
 
@@ -1779,6 +1857,7 @@ void handleAppMessage(uint8_t num, uint8_t *payload, size_t length) {
     if (millis() - lastGreet > 60000 || lastGreet == 0) {
       lastGreet = millis();
       react("happy", 2000);
+      reactSound("chirp");
       setMood(mood + 2);
       displayDirty = true;
     }
@@ -1787,6 +1866,7 @@ void handleAppMessage(uint8_t num, uint8_t *payload, size_t length) {
     // Never wait on an e-stop: send it at once, twice for luck.
     sendLinkType("estop");
     sendLinkType("estop");
+    reactSound("alert");
     strlcpy(mvState, "estop", sizeof(mvState));
     displayDirty = true;
     broadcastStatus();
@@ -1888,6 +1968,12 @@ void handleAppMessage(uint8_t num, uint8_t *payload, size_t length) {
   } else if (strcmp(type, "play_sound") == 0) {
     if (msg["volume"].is<int>()) setVolume(msg["volume"].as<int>());
     error = playSound(msg["sound"] | "beep");
+  } else if (strcmp(type, "set_sound_fx") == 0) {
+    if (!msg["on"].is<bool>()) error = "set_sound_fx needs on: true/false";
+    else {
+      setSoundFx(msg["on"].as<bool>());
+      broadcastStatus();
+    }
   } else if (strcmp(type, "set_volume") == 0) {
     if (!msg["volume"].is<int>()) error = "set_volume needs volume 0-100";
     else {

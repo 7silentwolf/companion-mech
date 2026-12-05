@@ -33,8 +33,9 @@ let robotId = 'robot-001';
 let mode = { mode_id: 'friendly', limits: { max_speed_pct: 60 }, allowed_skills: null, eyes: 'happy' };
 let eyesOverride = '';
 // Sound + SD card (comms-0.6). MOCK_SD=none|unreadable to try the other card states.
-let volume = 40;
-const SOUNDS = ['beep', 'chirp', 'happy', 'sad', 'alert', 'scale', 'tone'];
+let volume = 60;
+let soundFx = true;
+const SOUNDS = { beep: 'normal', chirp: 'happy', happy: 'happy', sad: 'sad', alert: 'surprised', confused: 'surprised', wake: 'surprised', yawn: 'yawn', levelup: 'happy', scale: 'normal', tone: 'normal' };
 const sd = {
   state: process.env.MOCK_SD ?? 'ok',
   lastResult: '',
@@ -242,6 +243,7 @@ function statusMsg() {
     asleep: alive.asleep,
     idle_life: alive.idle_life,
     volume,
+    sound_fx: soundFx,
     sd: sd.state,
   };
 }
@@ -389,10 +391,17 @@ function handle(ws, msg) {
     case 'play_sound': {
       if (Number.isInteger(msg.volume)) volume = Math.max(0, Math.min(100, msg.volume));
       const name = msg.sound ?? 'beep';
-      if (!SOUNDS.includes(name)) throw new Error(`unknown sound (try ${SOUNDS.join(', ')})`);
-      console.log(`sound: ${name} at volume ${volume}`);
+      if (!(name in SOUNDS)) throw new Error(`unknown sound (try ${Object.keys(SOUNDS).join(', ')})`);
+      console.log(`sound: ${name} at volume ${volume}, face ${SOUNDS[name]}`);
+      reactFace(SOUNDS[name], 1500);
+      broadcastStatus();
       return ack();
     }
+    case 'set_sound_fx':
+      if (typeof msg.on !== 'boolean') throw new Error('set_sound_fx needs on: true/false');
+      soundFx = msg.on;
+      broadcastStatus();
+      return ack();
     case 'set_volume':
       if (!Number.isInteger(msg.volume)) throw new Error('set_volume needs volume 0-100');
       volume = Math.max(0, Math.min(100, msg.volume));

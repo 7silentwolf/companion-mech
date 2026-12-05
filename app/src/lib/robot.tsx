@@ -34,6 +34,7 @@ export interface RobotStatus {
   idle_life?: boolean;
   /** Sound + SD card (comms-0.6+). */
   volume?: number; // 0-100
+  sound_fx?: boolean; // reactions make sounds (comms-0.7+)
   sd?: 'ok' | 'none' | 'unreadable' | 'busy';
 }
 
@@ -138,6 +139,7 @@ export function RobotProvider({ children }: { children: ReactNode }) {
             asleep: msg.asleep,
             idle_life: msg.idle_life,
             volume: msg.volume,
+            sound_fx: msg.sound_fx,
             sd: msg.sd,
           });
           break;

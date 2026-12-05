@@ -35,7 +35,8 @@ How the phone app talks to the robot. Implemented by `app/src/lib/robot.tsx` (ap
 | `react` | `event` (`trained` + `score`, `level_up`; `taught`; `confused`), or `eyes` + `ms` | The robot shows a reaction (happy, sad, surprised, "LEVEL UP!") and updates its mood |
 | `set_alive` | `idle_life` (bool) | Switch idle life on or off (saved on the robot) |
 | `set_eyes` | `eyes` | Show an eye style on the display until the next mode change (`happy`, `normal`, `focused`, `sad`, `sleepy`) |
-| `play_sound` | `sound` (`beep`, `chirp`, `happy`, `sad`, `alert`, `scale`, `tone`), `volume?` (0-100, saved) | Play a test sound on the speaker (comms-0.6). A new sound cuts the old one short |
+| `play_sound` | `sound` (`beep`, `chirp`, `happy`, `sad`, `alert`, `confused`, `wake`, `yawn`, `levelup`, `scale`, `tone`), `volume?` (0-100, saved) | Play a sound. A new sound cuts the old one short. comms-0.7+: the face matches the sound while it plays (happy, sad, surprised, yawn, normal) and the mouth moves with it |
+| `set_sound_fx` | `on` (bool) | Reaction sounds on/off (saved, default on) |
 | `set_volume` | `volume` (0-100) | Save the speaker volume (default 60) |
 | `diag_sound` | | Plays a 1 s tone and watches the I2S pins. Ack carries `sound`: {`i2s_started`, `volume`, `bclk`/`lrc`/`din`: {`changes`, `stuck` (`no`/`high`/`low`)}} (comms-0.6.1) |
 | `get_sd` | | Ack carries `sd`: `state` (`ok`/`unreadable`/`busy`/`none`), and when ok `type`, `card_mb`, `total_mb`, `used_mb`, `count` (items in the top folder), `entries` [{`name`, `dir`, `size`}] (first 20), `last_result` (of the last erase). When the card can't be opened (comms-0.6.1+): `probe` {`card_found`, `type`, `card_mb`, `format` (`none (blank)`, `FAT32`, `exFAT`, `NTFS`, `Linux (ext)`, …)}. Refused while busy |
@@ -46,7 +47,7 @@ How the phone app talks to the robot. Implemented by `app/src/lib/robot.tsx` (ap
 | type | fields |
 |---|---|
 | `hello` | `robot_id`, `fw`, `movement_fw`, `wifi` (network name, '' in setup mode), `proto`, `joints` (names) |
-| `status` | `state` (`idle`/`playing`/`estop`), `mode`, `skill`, `angles` {joint: deg}, `estop_button`, `movement_ok`, `eyes` (the face shown now), `mood`, `energy` (0-100), `asleep`, `idle_life`, `volume` (0-100), `sd` (`ok`/`unreadable`/`busy`/`none`) |
+| `status` | `state` (`idle`/`playing`/`estop`), `mode`, `skill`, `angles` {joint: deg}, `estop_button`, `movement_ok`, `eyes` (the face shown now), `mood`, `energy` (0-100), `asleep`, `idle_life`, `volume` (0-100), `sound_fx` (bool), `sd` (`ok`/`unreadable`/`busy`/`none`) |
 | `ack` | `id`, `ok`, `error?`, (`files` for list_files, `sd`/`test` for get_sd/sd_test) |
 | `done` | `skill_id`: skill finished all repeats |
 | `event` | `name` (e.g. `estop_button`) |

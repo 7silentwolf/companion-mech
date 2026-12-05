@@ -2,11 +2,12 @@
 // Needs robot firmware comms-0.6 or newer. Protocol: kb/docs/app-robot-protocol.md
 import Slider from '@react-native-community/slider';
 import { useState } from 'react';
-import { Alert, Text, View } from 'react-native';
+import { Alert, Switch, Text, View } from 'react-native';
 import { useRobot } from '../lib/robot';
 import { Button, Card, Chip, Muted, Row, colors, styles } from './ui';
 
-const SOUNDS = ['beep', 'chirp', 'happy', 'sad', 'alert', 'scale', 'tone'];
+// Each sound shows a matching face while it plays (comms-0.7+), and the mouth moves with it.
+const SOUNDS = ['beep', 'chirp', 'happy', 'sad', 'alert', 'confused', 'wake', 'yawn', 'levelup', 'scale', 'tone'];
 
 interface SdEntry {
   name: string;
@@ -202,6 +203,14 @@ export function SoundSdCard() {
           <Chip key={s} label={s} onPress={() => run('Sound', () => robot.request({ type: 'play_sound', sound: s }))} />
         ))}
       </Row>
+      {status?.sound_fx !== undefined ? (
+        <Row>
+          <View style={{ flex: 1 }}>
+            <Muted>Reaction sounds: waking, yawning, level up, new move, confused, STOP, hello</Muted>
+          </View>
+          <Switch value={status.sound_fx} onValueChange={(v) => run('Reaction sounds', () => robot.request({ type: 'set_sound_fx', on: v }))} />
+        </Row>
+      ) : null}
       <Button label="No sound? Check speaker signals" variant="secondary" small onPress={checkSpeaker} disabled={busy} />
       {soundResult ? <Text style={{ color: soundResult.startsWith('✓') ? colors.good : colors.danger }}>{soundResult}</Text> : null}
 
