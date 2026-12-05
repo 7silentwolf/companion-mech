@@ -47,7 +47,7 @@ uint8_t ff_sd_initialize(uint8_t pdrv);
 #endif
 
 // ---------------- Settings ----------------
-#define FW_VERSION "comms-0.6.3"
+#define FW_VERSION "comms-0.6.4"
 #define PROTO_VERSION 1
 #define AP_SSID "MechaKin-001"
 #define AP_PASS "mechakin123"
@@ -501,13 +501,16 @@ const char *PAGE_HEAD =
     "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
     "<title>MechaKin Wi-Fi</title><style>body{font-family:sans-serif;max-width:420px;margin:20px auto;padding:0 16px;color:#1b2233}"
     "h1{font-size:22px}button,input{font-size:17px;padding:10px;width:100%;box-sizing:border-box;margin:4px 0;border-radius:8px;"
-    "border:1px solid #ccd}.net{background:#eef2fb;text-align:left}.go{background:#3b5bdb;color:#fff;border:0;font-weight:bold}"
+    "border:1px solid #ccd}select{font-size:17px;padding:10px;width:100%;box-sizing:border-box;margin:4px 0 10px;border-radius:8px;border:1px solid #ccd;background:#fff}label{display:block;margin-top:6px}label small{font-weight:bold}.net{background:#eef2fb;text-align:left}.go{background:#3b5bdb;color:#fff;border:0;font-weight:bold}"
     "small{color:#667}</style></head><body><h1>MechaKin Wi-Fi setup</h1>";
 
 void portalRoot() {
   String page = PAGE_HEAD;
-  page += "<p>Pick your Wi-Fi (2.4 GHz) and type its password. The robot saves it and restarts.</p>";
-  int n = WiFi.scanNetworks();
+  page += "<p>Choose your Wi-Fi and enter its password. The robot saves it and restarts.</p>";
+  int n = WiFi.scanNetworks();  // results come strongest first
+  page += "<form method='POST' action='/save'><label><small>Wi-Fi network (2.4 GHz)</small></label>"
+          "<select id='sel' name='ssid' onchange='pick()'>";
+  int shown = 0;
   for (int i = 0; i < n; i++) {
     String name = WiFi.SSID(i);
     if (name.length() == 0) continue;
@@ -515,21 +518,39 @@ void portalRoot() {
     for (int k = 0; k < i; k++)
       if (WiFi.SSID(k) == name) dup = true;
     if (dup) continue;
+    int rssi = WiFi.RSSI(i);
+    const char *bars = rssi >= -55 ? "▂▄▆█" : rssi >= -67 ? "▂▄▆" : rssi >= -75 ? "▂▄" : "▂";
+    bool open = WiFi.encryptionType(i) == WIFI_AUTH_OPEN;
     String esc = htmlEscape(name);
-    page += "<button type='button' class='net' data-n=\"" + esc + "\" onclick=\"document.getElementById('s').value=this.dataset.n;"
-            "document.getElementById('p').focus()\">" + esc + " <small>(" + String(WiFi.RSSI(i)) + " dBm)</small></button>";
+    page += "<option value=\"" + esc + "\" data-open='" + (open ? "1" : "0") + "'" + (name == wifiSsid ? " selected" : "") + ">" + esc + "  " +
+            bars + (open ? "  (open)" : "  \U0001F512") + "</option>";
+    shown++;
   }
   WiFi.scanDelete();
-  if (n <= 0) page += "<p><small>No networks found. Type the name below.</small></p>";
-  page += "<form method='POST' action='/save'><input id='s' name='ssid' placeholder='Wi-Fi name' maxlength='32' required>"
-          "<input id='p' name='pass' type='password' placeholder='Password' maxlength='63'>"
+  page += String("<option value=''") + (shown == 0 ? " selected" : "") + ">Other / hidden network…</option></select>";
+  page += "<input id='s' name='ssid_other' placeholder='Wi-Fi name' maxlength='32' style='display:none'>"
+          "<label><small>Password</small></label>"
+          "<input id='p' name='pass' type='password' placeholder='Password' maxlength='63' autofocus>"
+          "<label style='display:block;margin:2px 0 8px'><input type='checkbox' style='width:auto' "
+          "onclick=\"document.getElementById('p').type=this.checked?'text':'password'\"> Show password</label>"
+          "<p id='op' style='display:none'><small>Open network: no password needed.</small></p>"
           "<button class='go' type='submit'>Save and restart</button></form>"
-          "<p><a href='/'>Scan again</a></p></body></html>";
+          "<p><a href='/'>Scan again</a> &middot; <small>Network missing? It may be 5 GHz only or too far away.</small></p>"
+          "<script>function pick(){var s=document.getElementById('sel'),o=s.options[s.selectedIndex],"
+          "other=s.value==='',open=o.dataset.open==='1';"
+          "document.getElementById('s').style.display=other?'block':'none';"
+          "document.getElementById('s').required=other;"
+          "document.getElementById('p').style.display=open?'none':'block';"
+          "document.getElementById('op').style.display=open?'block':'none';"
+          "if(open)document.getElementById('p').value='';}pick();</script>"
+          "</body></html>";
   portal.send(200, "text/html", page);
 }
 
 void portalSave() {
   String ssid = portal.arg("ssid");
+  if (ssid.length() == 0) ssid = portal.arg("ssid_other");  // "Other / hidden network"
+  ssid.trim();
   String pass = portal.arg("pass");
   const char *err = saveWifiCreds(ssid.c_str(), pass.c_str());
   String page = PAGE_HEAD;
