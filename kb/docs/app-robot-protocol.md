@@ -30,6 +30,7 @@ How the phone app talks to the robot. Implemented by `app/src/lib/robot.tsx` (ap
 | `list_files` | | Ack carries `files: [{path, size}]` |
 | `set_mode` | `mode_id` | Load `/modes/<id>.json` (speed limit, allowed skills, eyes) |
 | `get_wifi` | | Ack carries `ssid`, `connected`, `setup_mode`, `ip` |
+| `scan_wifi` | | Robot scans for Wi-Fi in the background (a few seconds, the app waits up to 20 s). Ack carries `networks` [{`ssid`, `rssi`, `secure`, `channel`}], strongest first, no duplicates. 2.4 GHz only (comms-0.6.3) |
 | `set_wifi` | `ssid`, `pass` | Save new Wi-Fi (name 1-32 chars, password empty or 8-63), then the robot restarts and joins it |
 | `react` | `event` (`trained` + `score`, `level_up`; `taught`; `confused`), or `eyes` + `ms` | The robot shows a reaction (happy, sad, surprised, "LEVEL UP!") and updates its mood |
 | `set_alive` | `idle_life` (bool) | Switch idle life on or off (saved on the robot) |

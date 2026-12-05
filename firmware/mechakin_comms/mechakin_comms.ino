@@ -47,7 +47,7 @@ uint8_t ff_sd_initialize(uint8_t pdrv);
 #endif
 
 // ---------------- Settings ----------------
-#define FW_VERSION "comms-0.6.2"
+#define FW_VERSION "comms-0.6.3"
 #define PROTO_VERSION 1
 #define AP_SSID "MechaKin-001"
 #define AP_PASS "mechakin123"
@@ -432,7 +432,11 @@ bool setupMode = false;  // hotspot + setup page are running
 uint32_t restartAt = 0;  // when > 0: restart at this millis()
 uint32_t bootDownSince = 0;
 uint32_t lastSetupRetry = 0;
-uint32_t bootSetupUntil = 0;  // > 0 during the boot setup window (QR shown, saved Wi-Fi joining in the background)
+uint32_t bootSetupUntil = 0;
+// Wi-Fi scan for the app (runs in the background; the ack goes out when it finishes)
+int scanClient = -1;
+int32_t scanAppId = 0;
+uint32_t scanStarted = 0;  // > 0 during the boot setup window (QR shown, saved Wi-Fi joining in the background)
 char wifiSsid[33] = "";
 char wifiPass[65] = "";
 
@@ -600,8 +604,38 @@ void endSetupMode() {
   Serial.printf("Connected. Robot IP: %s  port %d\n", ipText.c_str(), WS_PORT);
 }
 
+// Answer a pending app Wi-Fi scan when it finishes: networks sorted by signal, no duplicates.
+void scanLoop() {
+  if (scanClient < 0) return;
+  int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_RUNNING && millis() - scanStarted < 15000) return;
+  JsonDocument ack;
+  ack["type"] = "ack";
+  ack["id"] = scanAppId;
+  ack["ok"] = n >= 0;
+  if (n < 0) ack["error"] = "Wi-Fi scan failed, try again";
+  JsonArray nets = ack["networks"].to<JsonArray>();
+  for (int i = 0; i < n; i++) {
+    String name = WiFi.SSID(i);
+    if (name.length() == 0) continue;
+    bool seen = false;
+    for (JsonObject o : nets)
+      if (name == (const char *)o["ssid"]) seen = true;
+    if (seen) continue;  // results come strongest first
+    JsonObject o = nets.add<JsonObject>();
+    o["ssid"] = name;
+    o["rssi"] = WiFi.RSSI(i);
+    o["secure"] = WiFi.encryptionType(i) != WIFI_AUTH_OPEN;
+    o["channel"] = WiFi.channel(i);
+  }
+  WiFi.scanDelete();
+  sendJson((uint8_t)scanClient, ack);
+  scanClient = -1;
+}
+
 void wifiLoop() {
   uint32_t now = millis();
+  scanLoop();
   if (setupMode) {
     dns.processNextRequest();
     portal.handleClient();
@@ -1695,7 +1729,7 @@ void handleAppMessage(uint8_t num, uint8_t *payload, size_t length) {
   bool acked = false;  // true when the reply comes later (from the movement board)
   bool isCommand = strcmp(type, "ping") != 0 && strcmp(type, "get_status") != 0 && strcmp(type, "hello") != 0 &&
                    strcmp(type, "react") != 0 && strcmp(type, "list_files") != 0 && strcmp(type, "get_wifi") != 0 &&
-                   strcmp(type, "get_sd") != 0;
+                   strcmp(type, "get_sd") != 0 && strcmp(type, "scan_wifi") != 0;
   if (isCommand) noteActivity();
   if (strcmp(type, "set_joint") == 0 && ++setJointCount % 30 == 0) setEnergy(energy - 1);
   if (strcmp(type, "play") == 0 || strcmp(type, "play_saved") == 0) {
@@ -1793,6 +1827,17 @@ void handleAppMessage(uint8_t num, uint8_t *payload, size_t length) {
       sendJson(num, ack);
     }
     return;
+  } else if (strcmp(type, "scan_wifi") == 0) {
+    // Networks the robot can hear (2.4 GHz only: the ESP32 can't use 5 GHz).
+    if (scanClient >= 0) error = "a scan is already running";
+    else if (!hasId) error = "scan_wifi needs an id";
+    else if (WiFi.scanNetworks(true) == WIFI_SCAN_FAILED) error = "Wi-Fi scan could not start, try again";
+    else {
+      scanClient = num;
+      scanAppId = appId;
+      scanStarted = millis();
+      return;  // the ack comes from scanLoop()
+    }
   } else if (strcmp(type, "set_wifi") == 0) {
     error = saveWifiCreds(msg["ssid"] | "", msg["pass"] | "");
     if (!error) {

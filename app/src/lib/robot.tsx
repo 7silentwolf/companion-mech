@@ -51,7 +51,7 @@ interface RobotValue {
   connect: (host: string, port: number) => void;
   disconnect: () => void;
   /** Send a command and wait for the robot's ack. Rejects on error/timeout. */
-  request: (msg: Record<string, unknown>) => Promise<any>;
+  request: (msg: Record<string, unknown>, timeoutMs?: number) => Promise<any>;
   /** Fire-and-forget (used for fast slider updates). */
   send: (msg: Record<string, unknown>) => boolean;
   estop: () => boolean;
@@ -204,7 +204,7 @@ export function RobotProvider({ children }: { children: ReactNode }) {
     [addLog, cleanup, handleMessage, rawSend],
   );
 
-  const request = useCallback((msg: Record<string, unknown>) => {
+  const request = useCallback((msg: Record<string, unknown>, timeoutMs = ACK_TIMEOUT_MS) => {
     return new Promise<any>((resolve, reject) => {
       const id = nextId.current++;
       if (!rawSend({ ...msg, id })) {
@@ -214,7 +214,7 @@ export function RobotProvider({ children }: { children: ReactNode }) {
       const timer = setTimeout(() => {
         pending.current.delete(id);
         reject(new Error('Robot did not answer'));
-      }, ACK_TIMEOUT_MS);
+      }, timeoutMs);
       pending.current.set(id, { resolve, reject, timer });
     });
   }, [rawSend]);

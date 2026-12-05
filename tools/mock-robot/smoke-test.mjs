@@ -22,7 +22,7 @@ ws.onmessage = (e) => {
 const req = (msg) =>
   new Promise((resolve, reject) => {
     const id = nextId++;
-    const t = setTimeout(() => reject(new Error(`timeout: ${msg.type}`)), 4000);
+    const t = setTimeout(() => reject(new Error(`timeout: ${msg.type}`)), msg.type === 'scan_wifi' ? 20000 : 4000);
     waiters.set(id, (m) => {
       clearTimeout(t);
       resolve(m);
@@ -113,6 +113,8 @@ ws.onopen = async () => {
     check('idle life off in status', lastStatus?.idle_life === false);
     await req({ type: 'set_alive', idle_life: true });
 
+    const scan = await req({ type: 'scan_wifi' });
+    check('scan_wifi', scan.ok && Array.isArray(scan.networks) && scan.networks.length > 0, `${scan.networks?.length} networks`);
     const shortPw = await req({ type: 'set_wifi', ssid: 'Home', pass: '123' });
     check('set_wifi rejects short password', shortPw.ok === false, shortPw.error);
     check('set_wifi', (await req({ type: 'set_wifi', ssid: 'NewHome', pass: 'longenough' })).ok);

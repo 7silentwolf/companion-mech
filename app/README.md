@@ -9,7 +9,7 @@ The phone is the robot's brain and microphone. This app connects to the robot ov
 | **Teach** | Teach a move with words or buttons ("raise right hand", "a bit lower", "good", "faster", "play it", "save as jab"), fine-tune sliders, and combos ("combo jab jab cross"). No AI: fixed words, works offline |
 | **Skills** | Skill library. Editor: steps, simultaneous moves, repeat, limit check, auto-fix, play, upload, JSON import/export |
 | **Train** | Practice a skill, rate it 1-5 stars. The skill is tuned within safe limits, level/XP/stats update and get saved to the robot |
-| **Setup** | Digital twin: joints, channels, min/home/max, speed, calibration test buttons. Mode speed limits, eyes and allowed skills. Robot Wi-Fi. Robot ID |
+| **Setup** | Digital twin: joints, channels, min/home/max, speed, calibration test buttons. Mode speed limits, eyes and allowed skills. Robot Wi-Fi (pick from the robot's scan; password typed or read from the phone's Wi-Fi Share QR via screenshot or camera). Robot ID |
 
 The red **STOP** button floats over every screen.
 

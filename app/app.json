@@ -24,7 +24,20 @@
     },
     "plugins": [
       "expo-router",
-      "expo-status-bar"
+      "expo-status-bar",
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow MechaKin to use the camera to scan a Wi-Fi QR code.",
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow MechaKin to read a screenshot of a Wi-Fi QR code."
+        }
+      ]
     ],
     "scheme": "mechakin"
   }

@@ -322,6 +322,19 @@ function handle(ws, msg) {
       return ack({ files: listFiles() });
     case 'get_wifi':
       return ack({ ssid: wifi.ssid, connected: true, setup_mode: false, ip: '127.0.0.1' });
+    case 'scan_wifi':
+      setTimeout(
+        () =>
+          ack({
+            networks: [
+              { ssid: wifi.ssid, rssi: -48, secure: true, channel: 1 },
+              { ssid: 'Neighbour 2.4G', rssi: -71, secure: true, channel: 6 },
+              { ssid: 'Cafe Free WiFi', rssi: -80, secure: false, channel: 11 },
+            ],
+          }),
+        1500,
+      );
+      return;
     case 'set_wifi': {
       const ssid = String(msg.ssid ?? '');
       const pass = String(msg.pass ?? '');
